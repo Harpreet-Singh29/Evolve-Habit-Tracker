@@ -1,9 +1,11 @@
-import { useMemo } from 'react';
+import { useMemo, useState, useCallback, useEffect } from 'react';
 import { useStore } from '../../store/useStore';
 import { formatDate, getTodayLocal } from '../../lib/dates';
-import { isScheduledOn, weeklyProgress, weeklyTarget } from '../../lib/streaks';
+import { isScheduledOn } from '../../lib/streaks';
 import { habitFill, readableTextColor } from '../../lib/color';
-import { EmptyState, Icon } from '../../components/ui';
+import { EmptyState, Icon, KickStarterModal } from '../../components/ui';
+import { isNative } from '../../lib/platform';
+import type { KickStarterSource } from '../../types';
 
 export function TodayView({ onAdd, onAddTask }: { onAdd: () => void; onAddTask: () => void }) {
   const habits = useStore((s) => s.habits);
@@ -12,6 +14,7 @@ export function TodayView({ onAdd, onAddTask }: { onAdd: () => void; onAddTask: 
   const dayKey = useStore((s) => s.dayKey);
   const toggleEntry = useStore((s) => s.toggleEntry);
   const toggleTask = useStore((s) => s.toggleTask);
+  const getRandomKickStarter = useStore((s) => s.getRandomKickStarter);
 
   const today = dayKey || getTodayLocal();
   const active = useMemo(() => habits.filter((h) => !h.archived), [habits]);
@@ -19,11 +22,6 @@ export function TodayView({ onAdd, onAddTask }: { onAdd: () => void; onAddTask: 
     () => active.filter((h) => isScheduledOn(h, today)),
     [active, today],
   );
-  const doneCount = useMemo(
-    () => scheduled.filter((h) => entries.some((e) => e.habitId === h.id && e.date === today && e.done)).length,
-    [scheduled, entries, today],
-  );
-  const pct = scheduled.length === 0 ? 0 : Math.round((doneCount / scheduled.length) * 100);
 
   const todayTasks = useMemo(
     () => tasks.filter((t) => t.dueDate === today && !t.done),
@@ -34,6 +32,47 @@ export function TodayView({ onAdd, onAddTask }: { onAdd: () => void; onAddTask: 
     [tasks, today],
   );
 
+  // Kick Starter state
+  const [kickStarterOpen, setKickStarterOpen] = useState(false);
+  
+  // Initialize selectedSource from sessionStorage on first render
+  const [selectedSource, setSelectedSource] = useState<KickStarterSource | null>(() => {
+    if (!isNative()) return null;
+    const sessionKey = 'evolve-kickstarter-session';
+    const sourceId = sessionStorage.getItem(sessionKey);
+    if (sourceId) {
+      const sources = useStore.getState().kickStarters;
+      const saved = sources.find((s) => s.id === sourceId);
+      if (saved) return saved;
+    }
+    const random = getRandomKickStarter();
+    if (random) {
+      sessionStorage.setItem(sessionKey, random.id);
+      return random;
+    }
+    return null;
+  });
+
+  const handleKickStarter = useCallback(() => {
+    if (!isNative()) return;
+    const random = getRandomKickStarter();
+    if (!random) {
+      // Navigate to settings or show toast
+      alert('No motivation sources saved. Go to Settings → Kick Starter to add some.');
+      return;
+    }
+    setSelectedSource(random);
+    sessionStorage.setItem('evolve-kickstarter-session', random.id);
+    setKickStarterOpen(true);
+  }, [getRandomKickStarter]);
+
+  // Listen for global kick-starter event (triggered by Evolve header button)
+  useEffect(() => {
+    const onKickStarter = () => handleKickStarter();
+    window.addEventListener('evolve:kick-starter', onKickStarter);
+    return () => window.removeEventListener('evolve:kick-starter', onKickStarter);
+  }, [handleKickStarter]);
+
   return (
     <div className="flex flex-col gap-5">
       <div className="flex items-center justify-between">
@@ -41,20 +80,33 @@ export function TodayView({ onAdd, onAddTask }: { onAdd: () => void; onAddTask: 
           <h1 className="text-2xl font-bold">Today</h1>
           <p className="muted text-sm">{formatDate(today, { weekday: 'long', month: 'long', day: 'numeric' })}</p>
         </div>
-        <button className="btn btn-ghost" onClick={onAddTask}><Icon name="plus" className="h-5 w-5" /> Add task</button>
+        <div className="flex items-center gap-2">
+          <button className="btn btn-ghost" onClick={onAddTask}><Icon name="plus" className="h-5 w-5" /> Add task</button>
+        </div>
       </div>
 
-      {active.length > 0 && (
-        <div className="card">
-          <div className="mb-2 flex items-center justify-between text-sm">
-            <span className="font-medium">Daily progress</span>
-            <span className="muted">{doneCount} / {scheduled.length} · {pct}%</span>
+      {/* Daily Progress Bar */}
+      {(() => {
+        const totalItems = scheduled.length + todayTasks.length + doneTodayTasks.length;
+        const completedHabits = scheduled.filter((h) => entries.some((e) => e.habitId === h.id && e.date === today && e.done)).length;
+        const completedItems = completedHabits + doneTodayTasks.length;
+        const progressPercent = totalItems > 0 ? Math.round((completedItems / totalItems) * 100) : 0;
+        
+        return (
+          <div className="card">
+            <div className="flex items-center justify-between mb-2">
+              <span className="font-medium">Daily progress</span>
+              <span className="muted text-sm">{completedItems}/{totalItems} {progressPercent}%</span>
+            </div>
+            <div className="h-3 overflow-hidden rounded-full" style={{ background: 'var(--border)' }}>
+              <div 
+                className="h-full rounded-full transition-all duration-300" 
+                style={{ width: `${progressPercent}%`, background: 'var(--brand)' }}
+              />
+            </div>
           </div>
-          <div className="h-2 overflow-hidden rounded-full" style={{ background: 'var(--border)' }}>
-            <div className="h-full rounded-full transition-all" style={{ width: `${pct}%`, background: 'var(--brand)' }} />
-          </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Habits */}
       {(active.length > 0 || todayTasks.length > 0 || doneTodayTasks.length > 0) ? (
@@ -64,15 +116,11 @@ export function TodayView({ onAdd, onAddTask }: { onAdd: () => void; onAddTask: 
             <>
               <div className="flex items-center justify-between text-sm mb-2">
                 <span className="font-medium">Habits</span>
-                <span className="muted">{doneCount} / {scheduled.length} done</span>
               </div>
               {scheduled.map((h) => {
                 const done = entries.some((e) => e.habitId === h.id && e.date === today && e.done);
                 // Solid fill: must stay visible on this theme's card surface.
                 const fill = habitFill(h.color);
-                const weekly = h.schedule.type === 'timesPerWeek'
-                  ? `${weeklyProgress(h, entries, today)} / ${weeklyTarget(h)} this week`
-                  : null;
                 return (
                   <button
                     key={h.id}
@@ -86,7 +134,7 @@ export function TodayView({ onAdd, onAddTask }: { onAdd: () => void; onAddTask: 
                     <div className="min-w-0 flex-1">
                       <div className={`truncate font-semibold ${done ? 'line-through muted' : ''}`}>{h.name}</div>
                       <div className="muted text-xs">
-                        {weekly ?? (h.schedule.type === 'daily' ? 'Every day' : 'Selected days')}
+                        {h.schedule.type === 'daily' ? 'Every day' : 'Selected days'}
                       </div>
                     </div>
                     <div
@@ -110,7 +158,6 @@ export function TodayView({ onAdd, onAddTask }: { onAdd: () => void; onAddTask: 
             <>
               <div className="flex items-center justify-between text-sm mb-2">
                 <span className="font-medium">Tasks</span>
-                <span className="muted">{todayTasks.length} pending · {doneTodayTasks.length} done</span>
               </div>
               {todayTasks.map((t) => (
                 <button
@@ -176,10 +223,11 @@ export function TodayView({ onAdd, onAddTask }: { onAdd: () => void; onAddTask: 
         <EmptyState
           icon="habits"
           title="No habits yet"
-          hint="Add your first habit to start building a streak. Everything stays on this device."
+          hint="Add your first habit to see it here. Everything stays on this device."
           action={<button className="btn btn-primary mt-2" onClick={onAdd}><Icon name="plus" /> Add a habit</button>}
         />
       )}
+      <KickStarterModal open={kickStarterOpen} onClose={() => setKickStarterOpen(false)} source={selectedSource} />
     </div>
   );
 }

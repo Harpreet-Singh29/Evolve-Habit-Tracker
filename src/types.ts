@@ -5,6 +5,26 @@ export type Schedule =
   | { type: 'weekdays'; days: number[] } // 0 = Sunday .. 6 = Saturday (local)
   | { type: 'timesPerWeek'; target: number; days?: number[] }; // target: 1..7; days optional
 
+/** Kick Starter media item types */
+export type KickStarterMediaType = 'image' | 'audio' | 'video' | 'text';
+
+export interface KickStarterMedia {
+  id: string;
+  type: KickStarterMediaType;
+  /** Base64 data URL for image/audio/video, or plain text for text type */
+  data: string;
+  /** Optional label/description for the media item */
+  label?: string;
+}
+
+/** A single Kick Starter source — a collection of media items shown together */
+export interface KickStarterSource {
+  id: string;
+  name: string; // User-defined name for the source
+  media: KickStarterMedia[];
+  createdAt: string; // YYYY-MM-DD (local)
+}
+
 export interface Habit {
   id: string;
   name: string;
@@ -41,4 +61,5 @@ export interface Backup {
   habits: Habit[];
   entries: Entry[];
   tasks: Task[];
+  kickStarters?: KickStarterSource[];
 }

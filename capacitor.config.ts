@@ -15,16 +15,19 @@ import type { CapacitorConfig } from '@capacitor/cli';
  *
  * Any change to this file MUST be followed by `npm run cap:sync` and a commit of
  * the resulting android/ changes, then a new tagged APK release.
+ *
+ * TEMPORARY: Using local dist/ for development testing.
+ * Revert to server.url for production APK releases.
  */
 const config: CapacitorConfig = {
   appId: 'com.harpreetsingh29.habittracker',
   appName: 'Evolve',
   webDir: 'dist',
-  server: {
-    url: 'https://evolve-habit-tracker-two.vercel.app',
-    cleartext: false,
-    androidScheme: 'https',
-  },
+  // server: {
+  //   url: 'https://evolve-habit-tracker-two.vercel.app',
+  //   cleartext: false,
+  //   androidScheme: 'https',
+  // },
   android: {
     allowMixedContent: false,
     // Keep the WebView content fresh; no service worker is registered on native.

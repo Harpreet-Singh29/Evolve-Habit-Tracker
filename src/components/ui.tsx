@@ -1,4 +1,6 @@
 import type { ReactNode } from 'react';
+import { useCallback, useEffect } from 'react';
+import type { KickStarterSource } from '../types';
 
 export function Icon({ name, className = 'h-5 w-5' }: { name: string; className?: string }) {
   const paths: Record<string, ReactNode> = {
@@ -21,12 +23,49 @@ export function Icon({ name, className = 'h-5 w-5' }: { name: string; className?
     sun: <><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M19 5l-1.5 1.5M6.5 17.5L5 19" /></>,
     moon: <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />,
     loader: <><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83" /></>,
+    image: <><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="M21 15l-5-5L5 21" /></>,
+    music: <><path d="M9 18V5l12-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" /></>,
+    video: <><polygon points="23 7 16 12 23 17 23 7" /><rect x="1" y="5" width="15" height="14" rx="2" /></>,
   };
   return (
     <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       {paths[name] ?? paths.today}
     </svg>
   );
+}
+
+export function useMediaPicker() {
+  const pickFiles = useCallback((accept: string, multiple: boolean): Promise<File[]> => {
+    return new Promise((resolve) => {
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.accept = accept;
+      input.multiple = multiple;
+      input.style.display = 'none';
+      input.onchange = () => {
+        const files = Array.from(input.files || []);
+        resolve(files);
+        input.remove();
+      };
+      input.oncancel = () => {
+        resolve([]);
+        input.remove();
+      };
+      document.body.appendChild(input);
+      input.click();
+    });
+  }, []);
+
+  const fileToDataUrl = useCallback((file: File): Promise<string> => {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as string);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(file);
+    });
+  }, []);
+
+  return { pickFiles, fileToDataUrl };
 }
 
 export function EmptyState({ icon, title, hint, action }: { icon?: string; title: string; hint?: string; action?: ReactNode }) {
@@ -58,6 +97,84 @@ export function Modal({ open, onClose, title, children }: { open: boolean; onClo
           </button>
         </div>
         {children}
+      </div>
+    </div>
+  );
+}
+
+interface KickStarterModalProps {
+  open: boolean;
+  onClose: () => void;
+  source: KickStarterSource | null;
+}
+
+export function KickStarterModal({ open, onClose, source }: KickStarterModalProps) {
+  // Cleanup media on unmount/close
+  useEffect(() => {
+    if (!open) {
+      // Pause all audio/video when modal closes
+      document.querySelectorAll('#kickstarter-modal audio, #kickstarter-modal video').forEach((el) => {
+        (el as HTMLMediaElement).pause();
+        (el as HTMLMediaElement).src = '';
+      });
+    }
+  }, [open]);
+
+  if (!open || !source) return null;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" onClick={onClose} id="kickstarter-modal">
+      <div
+        className="surface-raised w-full max-w-2xl p-5 animate-fade"
+        style={{ maxHeight: '90vh', overflowY: 'auto', borderRadius: 'var(--r-2xl)', boxShadow: 'var(--shadow-lg)' }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="mb-4 flex items-center justify-between">
+          <h2 className="text-lg font-semibold">Motivation</h2>
+          <button className="tap btn-ghost !px-2" onClick={onClose} aria-label="Close">
+            <Icon name="close" />
+          </button>
+        </div>
+        
+        <div className="flex flex-col gap-4">
+          {source.media.map((media) => (
+            <div key={media.id} className="flex flex-col gap-2">
+              {media.label && <p className="muted text-sm">{media.label}</p>}
+              {media.type === 'image' && (
+                <img 
+                  src={media.data} 
+                  alt={media.label || 'Motivation image'} 
+                  className="max-w-full h-auto rounded-lg"
+                  style={{ maxHeight: '40vh', objectFit: 'contain' }}
+                />
+              )}
+              {media.type === 'video' && (
+                <video 
+                  src={media.data} 
+                  controls 
+                  className="max-w-full rounded-lg"
+                  style={{ maxHeight: '50vh' }}
+                  autoPlay
+                  playsInline
+                />
+              )}
+              {media.type === 'audio' && (
+                <audio src={media.data} controls className="w-full" autoPlay />
+              )}
+              {media.type === 'text' && (
+                <div className="card p-4 text-center min-h-[120px] flex items-center justify-center">
+                  <p className="text-lg whitespace-pre-wrap">{media.data}</p>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+        
+        {source.media.length === 0 && (
+          <div className="card p-8 text-center">
+            <p className="muted">This source has no media yet.</p>
+          </div>
+        )}
       </div>
     </div>
   );

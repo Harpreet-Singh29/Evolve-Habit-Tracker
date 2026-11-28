@@ -1,4 +1,4 @@
-import type { Backup, Entry, Habit, Task } from '../types';
+import type { Backup, Entry, Habit, KickStarterSource, Task } from '../types';
 import { isValidDateKey } from './dates';
 import { isNative } from './platform';
 
@@ -61,8 +61,32 @@ function isTask(v: unknown): v is Task {
   );
 }
 
+function isKickStarterMedia(v: unknown): v is { id: string; type: 'image' | 'audio' | 'video' | 'text'; data: string; label?: string } {
+  if (!v || typeof v !== 'object') return false;
+  const m = v as Record<string, unknown>;
+  return (
+    typeof m.id === 'string' &&
+    typeof m.type === 'string' &&
+    ['image', 'audio', 'video', 'text'].includes(m.type) &&
+    typeof m.data === 'string' &&
+    (m.label === undefined || typeof m.label === 'string')
+  );
+}
+
+function isKickStarterSource(v: unknown): v is KickStarterSource {
+  if (!v || typeof v !== 'object') return false;
+  const s = v as Record<string, unknown>;
+  return (
+    typeof s.id === 'string' &&
+    typeof s.name === 'string' &&
+    Array.isArray(s.media) &&
+    s.media.every(isKickStarterMedia) &&
+    typeof s.createdAt === 'string'
+  );
+}
+
 /** Throws a readable error instead of corrupting the store on bad input. */
-export function parseBackup(text: string): { habits: Habit[]; entries: Entry[]; tasks: Task[] } {
+export function parseBackup(text: string): { habits: Habit[]; entries: Entry[]; tasks: Task[]; kickStarters?: KickStarterSource[] } {
   let raw: unknown;
   try {
     raw = JSON.parse(text);
@@ -84,10 +108,14 @@ export function parseBackup(text: string): { habits: Habit[]; entries: Entry[]; 
   if (!b.entries.every((e) => ids.has((e as Entry).habitId))) {
     throw new Error('Backup contains an entry for a missing habit.');
   }
-  return { habits, entries: b.entries as Entry[], tasks: b.tasks as Task[] };
+  let kickStarters: KickStarterSource[] | undefined;
+  if (Array.isArray(b.kickStarters) && b.kickStarters.every(isKickStarterSource)) {
+    kickStarters = b.kickStarters as KickStarterSource[];
+  }
+  return { habits, entries: b.entries as Entry[], tasks: b.tasks as Task[], kickStarters };
 }
 
-export function createBackup(habits: Habit[], entries: Entry[], tasks: Task[] = []): Backup {
+export function createBackup(habits: Habit[], entries: Entry[], tasks: Task[] = [], kickStarters: KickStarterSource[] = []): Backup {
   return {
     app: 'evolve',
     version: 1,
@@ -95,6 +123,7 @@ export function createBackup(habits: Habit[], entries: Entry[], tasks: Task[] = 
     habits,
     entries,
     tasks,
+    kickStarters,
   };
 }
 

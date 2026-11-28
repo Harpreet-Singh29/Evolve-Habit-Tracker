@@ -4,6 +4,7 @@ import { downloadBackup, parseBackup } from '../../lib/backup';
 import { isNative } from '../../lib/platform';
 import { APP_VERSION } from '../../lib/version';
 import { Icon } from '../../components/ui';
+import { KickStarterSettings } from './KickStarterSettings';
 
 interface UpdateCheckResult {
   hasUpdate: boolean;
@@ -51,7 +52,8 @@ export function SettingsView({
     try {
       const data = parseBackup(await file.text());
       replaceAll(data);
-      flash(`Imported ${data.habits.length} habits, ${data.entries.length} check-ins, and ${data.tasks.length} tasks.`);
+      const ksCount = data.kickStarters?.length ?? 0;
+      flash(`Imported ${data.habits.length} habits, ${data.entries.length} check-ins, ${data.tasks.length} tasks${ksCount ? `, ${ksCount} kick starter${ksCount !== 1 ? 's' : ''}` : ''}.`);
     } catch (err) {
       flash(err instanceof Error ? err.message : 'Import failed.', false);
     } finally {
@@ -205,6 +207,9 @@ export function SettingsView({
         </div>
         <p className="muted mt-2 text-xs">Import replaces the current data on this device.</p>
       </section>
+
+      {/* Kick Starter — APK only */}
+      {isNative() && <KickStarterSettings />}
 
       {/* App Updates — APK only. In a browser the web app updates itself from
           the deployed site, so there is nothing to check here. */}

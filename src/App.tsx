@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useReducer, useState } from 'react';
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import type { Habit, Task } from './types';
 import { useStore } from './store/useStore';
 import { Layout, type Tab } from './components/Layout';
@@ -20,7 +20,6 @@ const isAndroidWebView = () => {
 declare global {
   interface Window {
     Android?: {
-      updateIconState: (state: string) => void;
       setAppTheme: (theme: 'dark' | 'light') => void;
       exportBackup: (json: string, filename: string) => void;
       // Update check only: the app never downloads or installs APKs itself
@@ -29,8 +28,7 @@ declare global {
       getCurrentVersionCode: () => number;
       checkForUpdates: (callbackId: string) => void;
       openInBrowser: (url: string) => void;
-      // Widget cache sync
-      updateWidgetCache: (json: string) => void;
+      updateIconState: (state: string) => void;
     };
     EvolveNative?: {
       requestIconUpdate: () => void;
@@ -71,6 +69,13 @@ export default function App() {
   const [taskFormOpen, setTaskFormOpen] = useState(false);
   const [editingHabit, setEditingHabit] = useState<Habit | null>(null);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+
+  // Hide loading after first render
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- initial loading state
+    setIsLoading(false);
+  }, []);
 
   const addHabit = useStore((s) => s.addHabit);
   const updateHabit = useStore((s) => s.updateHabit);
@@ -98,7 +103,13 @@ export default function App() {
   const openNewTask = useCallback(() => { setEditingTask(null); setTaskFormOpen(true); }, []);
   const openTasksTab = useCallback(() => { setTab('tasks'); }, [setTab]);
 
+  const handleKickStarter = useCallback(() => {
+    window.dispatchEvent(new CustomEvent('evolve:kick-starter'));
+  }, []);
+
   // Native Android bridge for dynamic icon
+  const computeAndUpdateIconRef = useRef<() => void>(() => {});
+
   const computeAndUpdateIcon = useCallback(() => {
     const state = useStore.getState().computeIconState();
     
@@ -112,14 +123,14 @@ export default function App() {
   useEffect(() => {
     if (!isAndroidWebView()) return;
     
+    // Update ref and expose for native-to-web calls
+    computeAndUpdateIconRef.current = computeAndUpdateIcon;
+    window.EvolveNative = {
+      requestIconUpdate: () => computeAndUpdateIconRef.current(),
+    };
+    
     // Initial computation
     computeAndUpdateIcon();
-    
-    // Expose for native-to-web calls. Points at the stable callback (its
-    // identity never changes), so a single assignment here is enough.
-    window.EvolveNative = {
-      requestIconUpdate: () => computeAndUpdateIcon(),
-    };
     
     // Subscribe to store changes
     const unsubscribe = useStore.subscribe((state) => {
@@ -185,7 +196,7 @@ export default function App() {
     };
   }, [closeHabitForm, closeTaskForm, setTab]);
 
-  // Keyboard shortcuts for desktop: 1-5 switch tabs, N adds a habit, T adds a task,
+  // Keyboard shortcuts for desktop: 1-4 switch tabs, N adds a habit, T adds a task,
   // Esc closes the form. Ignored while typing in an input/textarea/contenteditable.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -232,7 +243,7 @@ export default function App() {
 
   return (
     <>
-      <Layout tab={tab} onTab={setTab} theme={theme} onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}>
+      <Layout tab={tab} onTab={setTab} onKickStarter={handleKickStarter} isLoading={isLoading}>
         {tab === 'today' && <TodayView onAdd={openNewHabit} onAddTask={openTasksTab} />}
         {tab === 'habits' && <HabitsView onAdd={openNewHabit} onEdit={openEditHabit} />}
         {tab === 'tasks' && <TasksView />}

@@ -22,6 +22,9 @@ import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.webkit.WebSettingsCompat;
 import androidx.webkit.WebViewFeature;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.PluginHandle;
 import com.getcapacitor.Plugin;
@@ -39,11 +42,6 @@ import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-import com.harpreetsingh29.habittracker.HabitWidgetProvider;
-
-import android.appwidget.AppWidgetManager;
-import android.content.ComponentName;
-
 public class MainActivity extends BridgeActivity {
     
     private static final String TAG = "EvolveMainActivity";
@@ -60,6 +58,14 @@ public class MainActivity extends BridgeActivity {
     
     // JS Callback storage
     private String pendingUpdateCheckCallback = null;
+    
+    // Dynamic Launcher Icon constants
+    private static final String PACKAGE_NAME = "com.harpreetsingh29.habittracker";
+    private static final String ALIAS_DEFAULT = PACKAGE_NAME + ".launcher.DefaultIcon";
+    private static final String ALIAS_ATTENTION = PACKAGE_NAME + ".launcher.AttentionIcon";
+    
+    // Icon states: DEFAULT (normal/complete) and ATTENTION (incomplete due today)
+    private enum IconState { DEFAULT, ATTENTION }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -70,12 +76,11 @@ public class MainActivity extends BridgeActivity {
         );
         configureSystemBars();
         
-        // Add JavaScript interface for dynamic icon updates
-        // This must be done after super.onCreate() initializes the bridge
+        // Add JavaScript interface
         if (getBridge() != null && getBridge().getWebView() != null) {
             WebView webView = getBridge().getWebView();
             webView.addJavascriptInterface(this, "Android");
-            Log.d(TAG, "Added JavaScript interface 'Android' for dynamic icon and updates");
+            Log.d(TAG, "Added JavaScript interface 'Android'");
 
             // The web layer owns theming (html.light toggle + color-scheme).
             // Android's algorithmic darkening would heuristically invert the
@@ -390,15 +395,6 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
-    private static final String PACKAGE_NAME = "com.harpreetsingh29.habittracker";
-    
-    // Activity alias class names (two states: Default and Attention)
-    private static final String ALIAS_DEFAULT = PACKAGE_NAME + ".launcher.DefaultIcon";
-    private static final String ALIAS_ATTENTION = PACKAGE_NAME + ".launcher.AttentionIcon";
-    
-    // Icon states: DEFAULT (normal/complete) and ATTENTION (incomplete due today)
-    private enum IconState { DEFAULT, ATTENTION }
-    
     @Override
     public void onResume() {
         super.onResume();
@@ -420,49 +416,11 @@ public class MainActivity extends BridgeActivity {
     @JavascriptInterface
     public void updateIconState(String stateString) {
         Log.d(TAG, "updateIconState called from JS: " + stateString);
-        if (stateString == null) {
-            return;
-        }
         try {
-            IconState state = IconState.valueOf(stateString.trim().toUpperCase(Locale.ROOT));
-            setEnabledAlias(this, state);
+            IconState state = IconState.valueOf(stateString.toUpperCase());
+            setEnabledAlias(state);
         } catch (IllegalArgumentException e) {
             Log.e(TAG, "Invalid icon state: " + stateString);
-        }
-    }
-
-    /**
-     * Update the home screen widget's cached data.
-     * Called from JavaScript when habits/tasks are toggled.
-     * @param json JSON string with today's data: {date, total, completed, items[]}
-     */
-    @JavascriptInterface
-    public void updateWidgetCache(String json) {
-        Log.d(TAG, "updateWidgetCache called from JS");
-        if (json == null || json.trim().isEmpty()) {
-            Log.w(TAG, "updateWidgetCache called with empty JSON");
-            return;
-        }
-        try {
-            // Store in SharedPreferences for the widget provider to read
-            getSharedPreferences("habit_widget_cache", MODE_PRIVATE)
-                .edit()
-                .putString("today_data", json)
-                .apply();
-            
-            // Trigger widget update
-            AppWidgetManager manager = AppWidgetManager.getInstance(this);
-            ComponentName component = new ComponentName(this, HabitWidgetProvider.class);
-            int[] ids = manager.getAppWidgetIds(component);
-            if (ids.length > 0) {
-                // Notify widgets to refresh - they'll re-read SharedPreferences
-                for (int id : ids) {
-                    HabitWidgetProvider.updateWidget(this, manager, id);
-                }
-            }
-            Log.d(TAG, "Widget cache updated, notified " + ids.length + " widget(s)");
-        } catch (Exception e) {
-            Log.e(TAG, "Error updating widget cache", e);
         }
     }
     
@@ -484,49 +442,48 @@ public class MainActivity extends BridgeActivity {
     }
     
     /**
-     * Enable the activity alias for the given state and disable the other alias.
-     * Skips PackageManager updates when the desired state is already active, and
-     * enables the target alias before disabling the previous one so launchers
-     * never observe zero enabled launcher entries.
+     * Enable the activity alias for the given state, disable others.
+     * Idempotent: skips if requested state is already active.
+     * Uses atomic setComponentEnabledSettings on API 33+ with DONT_KILL_APP.
      */
-    private static void setEnabledAlias(Context context, IconState state) {
-        PackageManager pm = context.getPackageManager();
-        ComponentName defaultAlias = new ComponentName(context, ALIAS_DEFAULT);
-        ComponentName attentionAlias = new ComponentName(context, ALIAS_ATTENTION);
-
-        int defaultSetting = pm.getComponentEnabledSetting(defaultAlias);
-        int attentionSetting = pm.getComponentEnabledSetting(attentionAlias);
-
-        // In AndroidManifest.xml, DefaultIcon has enabled="true" and AttentionIcon has enabled="false".
-        boolean defaultIsEnabled =
-            defaultSetting == PackageManager.COMPONENT_ENABLED_STATE_ENABLED ||
-            defaultSetting == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT;
-        boolean attentionIsEnabled =
-            attentionSetting == PackageManager.COMPONENT_ENABLED_STATE_ENABLED;
-
-        if (state == IconState.ATTENTION) {
-            if (attentionIsEnabled && !defaultIsEnabled) {
-                return;
-            }
-            pm.setComponentEnabledSetting(attentionAlias,
-                PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
-                PackageManager.DONT_KILL_APP);
-            pm.setComponentEnabledSetting(defaultAlias,
-                PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-                PackageManager.DONT_KILL_APP);
-            Log.d(TAG, "Enabled launcher alias: " + attentionAlias.getClassName());
-        } else {
-            if (defaultIsEnabled && !attentionIsEnabled) {
-                return;
-            }
-            pm.setComponentEnabledSetting(defaultAlias,
-                PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
-                PackageManager.DONT_KILL_APP);
-            pm.setComponentEnabledSetting(attentionAlias,
-                PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-                PackageManager.DONT_KILL_APP);
-            Log.d(TAG, "Enabled launcher alias: " + defaultAlias.getClassName());
+    private void setEnabledAlias(IconState state) {
+        PackageManager pm = getPackageManager();
+        ComponentName defaultAlias = new ComponentName(this, ALIAS_DEFAULT);
+        ComponentName attentionAlias = new ComponentName(this, ALIAS_ATTENTION);
+        
+        // Determine target state
+        boolean wantAttention = (state == IconState.ATTENTION);
+        ComponentName targetAlias = wantAttention ? attentionAlias : defaultAlias;
+        ComponentName otherAlias = wantAttention ? defaultAlias : attentionAlias;
+        
+        // Idempotency check: if target is already enabled and other is disabled, skip
+        int targetState = pm.getComponentEnabledSetting(targetAlias);
+        int otherState = pm.getComponentEnabledSetting(otherAlias);
+        if (targetState == PackageManager.COMPONENT_ENABLED_STATE_ENABLED &&
+            otherState == PackageManager.COMPONENT_ENABLED_STATE_DISABLED) {
+            Log.d(TAG, "Icon state already " + state + ", skipping");
+            return;
         }
+        
+        // Apply changes atomically on API 33+, fallback otherwise
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) { // API 33
+            List<PackageManager.ComponentEnabledSetting> changes = new ArrayList<>(2);
+            changes.add(new PackageManager.ComponentEnabledSetting(
+                otherAlias, PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP));
+            changes.add(new PackageManager.ComponentEnabledSetting(
+                targetAlias, PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP));
+            pm.setComponentEnabledSettings(changes);
+        } else {
+            // Fallback: sequential with DONT_KILL_APP (non-atomic but safe)
+            pm.setComponentEnabledSetting(otherAlias, 
+                PackageManager.COMPONENT_ENABLED_STATE_DISABLED, 
+                PackageManager.DONT_KILL_APP);
+            pm.setComponentEnabledSetting(targetAlias, 
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED, 
+                PackageManager.DONT_KILL_APP);
+        }
+        
+        Log.d(TAG, "Enabled launcher alias: " + targetAlias.getClassName());
     }
     
     /**
@@ -536,21 +493,6 @@ public class MainActivity extends BridgeActivity {
     private String getTodayLocal() {
         SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault());
         return sdf.format(new Date());
-    }
-    
-    /**
-     * Static method to be called from Capacitor plugins if needed.
-     */
-    public static void updateIconFromPlugin(Context context, String state) {
-        if (state == null) {
-            return;
-        }
-        try {
-            IconState iconState = IconState.valueOf(state.trim().toUpperCase(Locale.ROOT));
-            setEnabledAlias(context, iconState);
-        } catch (Exception e) {
-            Log.e(TAG, "Error updating icon from plugin", e);
-        }
     }
     
     /**

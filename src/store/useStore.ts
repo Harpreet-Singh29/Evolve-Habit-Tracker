@@ -1,8 +1,7 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
-import type { Backup, Entry, Habit, Task } from '../types';
+import type { Backup, Entry, Habit, KickStarterSource, Task } from '../types';
 import { getTodayLocal } from '../lib/dates';
-import { isScheduledOn } from '../lib/streaks';
 
 export type IconState = 'DEFAULT' | 'ATTENTION';
 
@@ -10,6 +9,7 @@ export interface StoreState {
   habits: Habit[];
   entries: Entry[];
   tasks: Task[];
+  kickStarters: KickStarterSource[];
   /** Bumped on app resume so "today" is recomputed (device slept past midnight). */
   dayKey: string;
 
@@ -26,7 +26,12 @@ export interface StoreState {
   deleteTask: (id: string) => void;
   toggleTask: (id: string) => void;
 
-  replaceAll: (data: { habits: Habit[]; entries: Entry[]; tasks: Task[] }) => void;
+  addKickStarter: (source: Omit<KickStarterSource, 'id' | 'createdAt'>) => string;
+  updateKickStarter: (id: string, patch: Partial<Omit<KickStarterSource, 'id'>>) => void;
+  deleteKickStarter: (id: string) => void;
+  getRandomKickStarter: () => KickStarterSource | null;
+
+  replaceAll: (data: { habits: Habit[]; entries: Entry[]; tasks: Task[]; kickStarters?: KickStarterSource[] }) => void;
   clearAll: () => void;
   refreshDay: () => void;
   toBackup: () => Backup;
@@ -34,9 +39,6 @@ export interface StoreState {
   // Icon state helpers
   computeIconState: () => IconState;
   isHabitDueToday: (habit: Habit, today: string) => boolean;
-
-  // Widget cache sync
-  updateWidgetCache: () => void;
 }
 
 const uid = () =>
@@ -50,6 +52,7 @@ export const useStore = create<StoreState>()(
       habits: [],
       entries: [],
       tasks: [],
+      kickStarters: [],
       dayKey: getTodayLocal(),
 
       addHabit: (h) => {
@@ -68,14 +71,12 @@ export const useStore = create<StoreState>()(
         set((s) => ({
           habits: s.habits.map((h) => (h.id === id ? { ...h, ...patch, id: h.id } : h)),
         }));
-        setTimeout(() => get().updateWidgetCache(), 0);
       },
 
       archiveHabit: (id) => {
         set((s) => ({
           habits: s.habits.map((h) => (h.id === id ? { ...h, archived: true } : h)),
         }));
-        setTimeout(() => get().updateWidgetCache(), 0);
       },
 
       deleteHabit: (id) => {
@@ -83,7 +84,6 @@ export const useStore = create<StoreState>()(
           habits: s.habits.filter((h) => h.id !== id),
           entries: s.entries.filter((e) => e.habitId !== id),
         }));
-        setTimeout(() => get().updateWidgetCache(), 0);
       },
 
       toggleEntry: (habitId, date) => get().setEntry(habitId, date, !get().entries.some((e) => e.habitId === habitId && e.date === date && e.done)),
@@ -99,7 +99,6 @@ export const useStore = create<StoreState>()(
             ],
           };
         });
-        setTimeout(() => get().updateWidgetCache(), 0);
       },
 
       addTask: (t) => {
@@ -110,7 +109,6 @@ export const useStore = create<StoreState>()(
           createdAt: getTodayLocal(),
         };
         set((s) => ({ tasks: [...s.tasks, task] }));
-        setTimeout(() => get().updateWidgetCache(), 0);
         return id;
       },
 
@@ -118,14 +116,12 @@ export const useStore = create<StoreState>()(
         set((s) => ({
           tasks: s.tasks.map((t) => (t.id === id ? { ...t, ...patch, id: t.id } : t)),
         }));
-        setTimeout(() => get().updateWidgetCache(), 0);
       },
 
       deleteTask: (id) => {
         set((s) => ({
           tasks: s.tasks.filter((t) => t.id !== id),
         }));
-        setTimeout(() => get().updateWidgetCache(), 0);
       },
 
       toggleTask: (id) => {
@@ -144,32 +140,36 @@ export const useStore = create<StoreState>()(
             ),
           };
         });
-        setTimeout(() => get().updateWidgetCache(), 0);
       },
 
-      replaceAll: ({ habits, entries, tasks }) => {
-        set({ habits, entries, tasks, dayKey: getTodayLocal() });
-        setTimeout(() => get().updateWidgetCache(), 0);
-      },
-      clearAll: () => {
-        set({ habits: [], entries: [], tasks: [], dayKey: getTodayLocal() });
-        setTimeout(() => get().updateWidgetCache(), 0);
-      },
-      refreshDay: () => {
-        set({ dayKey: getTodayLocal() });
-        setTimeout(() => get().updateWidgetCache(), 0);
-      },
-
-      toBackup: () => {
-        const { habits, entries, tasks } = get();
-        return {
-          app: 'evolve',
-          version: 1,
-          exportedAt: new Date().toISOString(),
-          habits,
-          entries,
-          tasks,
+      addKickStarter: (source) => {
+        const id = uid();
+        const newSource: KickStarterSource = {
+          ...source,
+          id,
+          createdAt: getTodayLocal(),
         };
+        set((s) => ({ kickStarters: [...s.kickStarters, newSource] }));
+        return id;
+      },
+
+      updateKickStarter: (id, patch) => {
+        set((s) => ({
+          kickStarters: s.kickStarters.map((ks) => (ks.id === id ? { ...ks, ...patch, id: ks.id } : ks)),
+        }));
+      },
+
+      deleteKickStarter: (id) => {
+        set((s) => ({
+          kickStarters: s.kickStarters.filter((ks) => ks.id !== id),
+        }));
+      },
+
+      getRandomKickStarter: () => {
+        const { kickStarters } = get();
+        if (kickStarters.length === 0) return null;
+        const idx = Math.floor(Math.random() * kickStarters.length);
+        return kickStarters[idx];
       },
 
       // Check if a habit is due today based on its schedule
@@ -221,50 +221,27 @@ export const useStore = create<StoreState>()(
         return incompleteCount > 0 ? 'ATTENTION' : 'DEFAULT';
       },
 
-      // Update the native Android widget cache with today's data
-      updateWidgetCache: () => {
-        if (typeof window === 'undefined' || !window.Android?.updateWidgetCache) {
-          return; // Not on Android or bridge not ready
-        }
-        
-        const { habits, entries, tasks } = get();
-        const today = getTodayLocal();
-        
-        // Get scheduled habits for today
-        const scheduledHabits = habits.filter(h => !h.archived && isScheduledOn(h, today));
-        
-        // Get tasks due today
-        const todayTasks = tasks.filter(t => t.dueDate === today);
-        
-        // Build items array: habits first, then tasks
-        const items = [
-          ...scheduledHabits.map(h => ({
-            id: h.id,
-            name: h.name,
-            done: entries.some(e => e.habitId === h.id && e.date === today && e.done),
-          })),
-          ...todayTasks.map(t => ({
-            id: t.id,
-            name: t.title,
-            done: t.done,
-          })),
-        ];
-        
-        const total = items.length;
-        const completed = items.filter(i => i.done).length;
-        
-        const json = JSON.stringify({
-          date: today,
-          total,
-          completed,
-          items,
-        });
-        
-        try {
-          window.Android.updateWidgetCache(json);
-        } catch (e) {
-          console.warn('Failed to update widget cache:', e);
-        }
+      replaceAll: ({ habits, entries, tasks, kickStarters }) => {
+        set({ habits, entries, tasks, kickStarters: kickStarters ?? [], dayKey: getTodayLocal() });
+      },
+      clearAll: () => {
+        set({ habits: [], entries: [], tasks: [], dayKey: getTodayLocal() });
+      },
+      refreshDay: () => {
+        set({ dayKey: getTodayLocal() });
+      },
+
+      toBackup: () => {
+        const { habits, entries, tasks, kickStarters } = get();
+        return {
+          app: 'evolve',
+          version: 1,
+          exportedAt: new Date().toISOString(),
+          habits,
+          entries,
+          tasks,
+          kickStarters,
+        };
       },
     }),
     {
@@ -278,10 +255,11 @@ export const useStore = create<StoreState>()(
           habits: p.habits ?? [],
           entries: p.entries ?? [],
           tasks: p.tasks ?? [],
+          kickStarters: p.kickStarters ?? [],
           dayKey: getTodayLocal(),
         } as StoreState;
       },
-      partialize: (s) => ({ habits: s.habits, entries: s.entries, tasks: s.tasks }),
+      partialize: (s) => ({ habits: s.habits, entries: s.entries, tasks: s.tasks, kickStarters: s.kickStarters }),
     },
   ),
 );

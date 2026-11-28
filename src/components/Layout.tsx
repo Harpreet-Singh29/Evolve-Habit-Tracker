@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Icon } from './ui';
+import { isNative } from '../lib/platform';
 
 export type Tab = 'today' | 'habits' | 'tasks' | 'stats' | 'settings';
 
@@ -15,26 +16,47 @@ export function Layout({
   tab,
   onTab,
   children,
-  theme,
-  onToggleTheme,
+  onKickStarter,
+  isLoading = false,
 }: {
   tab: Tab;
   onTab: (t: Tab) => void;
   children: ReactNode;
-  theme: 'dark' | 'light';
-  onToggleTheme: () => void;
+  onKickStarter: () => void;
+  isLoading?: boolean;
 }) {
   return (
-    <div className="min-h-full lg:flex">
+    <div className="min-h-full lg:flex relative">
+      {/* Loading overlay - shows launcher icon while app initializes */}
+      {isLoading && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center" style={{ background: 'var(--bg)' }}>
+          <div className="flex flex-col items-center gap-4">
+            <div className="w-24 h-24 rounded-2xl" style={{ 
+              background: 'var(--surface)', 
+              boxShadow: 'var(--shadow-lg)',
+              backgroundImage: 'url("/icons/icon-192.png")',
+              backgroundSize: 'cover',
+              backgroundPosition: 'center',
+              borderRadius: '16px'
+            }} />
+            <p className="text-lg font-bold" style={{ color: 'var(--text)' }}>Evolve</p>
+          </div>
+        </div>
+      )}
+
       {/* Desktop sidebar (>=1024px) */}
       <aside className="hidden lg:flex lg:w-60 lg:flex-col lg:shrink-0 surface lg:border-r lg:border-b-0" style={{ background: 'var(--surface)' }}>
         <div className="flex items-center gap-3 px-5 py-6">
-          <div>
-            <div className="text-lg font-bold leading-tight">Evolve</div>
-            <div className="muted text-xs">Habit tracker</div>
-          </div>
+          {isNative() ? (
+            <button onClick={onKickStarter} className="text-lg font-bold leading-tight tap" aria-label="Motivation">
+              Evolve
+            </button>
+          ) : (
+            <span className="text-lg font-bold leading-tight">Evolve</span>
+          )}
+          <div className="muted text-xs">Habit tracker</div>
         </div>
-        <nav className="flex flex-col gap-1 px-3">
+        <nav className="flex flex-col gap-1 px-3 pt-6">
           {TABS.map((t) => (
             <button
               key={t.id}
@@ -48,10 +70,6 @@ export function Layout({
           ))}
         </nav>
         <div className="mt-auto p-3">
-          <button onClick={onToggleTheme} className="btn btn-ghost w-full justify-start !px-3 muted">
-            <Icon name={theme === 'dark' ? 'sun' : 'moon'} className="h-5 w-5" />
-            <span>{theme === 'dark' ? 'Light mode' : 'Dark mode'}</span>
-          </button>
           <p className="muted mt-3 px-2 text-[11px] leading-relaxed">
             Local-only · no account · no sync
           </p>
@@ -63,14 +81,15 @@ export function Layout({
 
       {/* Main content */}
       <main className="flex-1 pb-24 lg:pb-0">
-        {/* Mobile header */}
-        <header className="flex items-center justify-between px-4 py-4 lg:hidden">
-          <div className="flex items-center gap-2">
+        {/* Mobile header — Evolve button on Android, preserves spacing on web */}
+        <header className="lg:hidden h-16 flex items-center px-4">
+          {isNative() ? (
+            <button onClick={onKickStarter} className="text-lg font-bold tap" aria-label="Motivation">
+              Evolve
+            </button>
+          ) : (
             <span className="text-lg font-bold">Evolve</span>
-          </div>
-          <button onClick={onToggleTheme} className="tap btn-ghost !px-2" aria-label="Toggle theme">
-            <Icon name={theme === 'dark' ? 'sun' : 'moon'} />
-          </button>
+          )}
         </header>
         <div className="mx-auto w-full max-w-2xl px-4 lg:max-w-4xl lg:px-8 lg:py-8">{children}</div>
       </main>
