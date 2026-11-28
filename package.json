@@ -20,6 +20,7 @@
     "cap:open": "npx cap open android"
   },
   "dependencies": {
+    "@capacitor/filesystem": "^8.1.6",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "zustand": "5.1.0"

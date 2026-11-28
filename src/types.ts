@@ -1,4 +1,4 @@
-/** Domain model. All habit/entry types live here. */
+﻿/** Domain model. All habit/entry types live here. */
 
 export type Schedule =
   | { type: 'daily' }
@@ -11,10 +11,16 @@ export type KickStarterMediaType = 'image' | 'audio' | 'video' | 'text';
 export interface KickStarterMedia {
   id: string;
   type: KickStarterMediaType;
-  /** Base64 data URL for image/audio/video, or plain text for text type */
-  data: string;
+  /** Filesystem path (Android) or IndexedDB key (web) */
+  storageKey: string;
+  /** Base64 data URL for image/audio/video, or plain text for text type (optional, for small files) */
+  data?: string;
   /** Optional label/description for the media item */
   label?: string;
+  /** File size in bytes */
+  size?: number;
+  /** MIME type */
+  mimeType?: string;
 }
 
 /** A single Kick Starter source — a collection of media items shown together */

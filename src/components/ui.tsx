@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react';
-import { useCallback, useEffect } from 'react';
+﻿import type { ReactNode } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { getMediaUrl } from '../lib/kickstarter-storage';
 import type { KickStarterSource } from '../types';
 
 export function Icon({ name, className = 'h-5 w-5' }: { name: string; className?: string }) {
@@ -109,6 +110,8 @@ interface KickStarterModalProps {
 }
 
 export function KickStarterModal({ open, onClose, source }: KickStarterModalProps) {
+  const [mediaUrls, setMediaUrls] = useState<Record<string, string>>({});
+
   // Cleanup media on unmount/close
   useEffect(() => {
     if (!open) {
@@ -119,6 +122,24 @@ export function KickStarterModal({ open, onClose, source }: KickStarterModalProp
       });
     }
   }, [open]);
+
+  // Load media URLs when source changes
+  useEffect(() => {
+    if (!source) return;
+    const loadUrls = async () => {
+      const urls: Record<string, string> = {};
+      for (const media of source.media) {
+        try {
+          urls[media.id] = await getMediaUrl(media.storageKey);
+        } catch (err) {
+          console.error('Failed to load media:', media.id, err);
+          urls[media.id] = '';
+        }
+      }
+      setMediaUrls(urls);
+    };
+    loadUrls();
+  }, [source]);
 
   if (!open || !source) return null;
 
@@ -142,7 +163,7 @@ export function KickStarterModal({ open, onClose, source }: KickStarterModalProp
               {media.label && <p className="muted text-sm">{media.label}</p>}
               {media.type === 'image' && (
                 <img 
-                  src={media.data} 
+                  src={mediaUrls[media.id] || media.data} 
                   alt={media.label || 'Motivation image'} 
                   className="max-w-full h-auto rounded-lg"
                   style={{ maxHeight: '40vh', objectFit: 'contain' }}
@@ -150,7 +171,7 @@ export function KickStarterModal({ open, onClose, source }: KickStarterModalProp
               )}
               {media.type === 'video' && (
                 <video 
-                  src={media.data} 
+                  src={mediaUrls[media.id] || media.data} 
                   controls 
                   className="max-w-full rounded-lg"
                   style={{ maxHeight: '50vh' }}
@@ -159,7 +180,7 @@ export function KickStarterModal({ open, onClose, source }: KickStarterModalProp
                 />
               )}
               {media.type === 'audio' && (
-                <audio src={media.data} controls className="w-full" autoPlay />
+                <audio src={mediaUrls[media.id] || media.data} controls className="w-full" autoPlay />
               )}
               {media.type === 'text' && (
                 <div className="card p-4 text-center min-h-[120px] flex items-center justify-center">
