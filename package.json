@@ -1,7 +1,7 @@
 {
   "name": "evolve-habit-tracker",
   "private": true,
-  "version": "0.2.9",
+  "version": "0.3.1",
   "type": "module",
   "description": "Evolve — a local-first habit tracker for the browser and Android",
   "scripts": {
