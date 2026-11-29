@@ -1,6 +1,7 @@
 import { useState, useCallback } from 'react';
 import { useStore } from '../../store/useStore';
 import { isNative } from '../../lib/platform';
+import { deleteMedia } from '../../lib/kickstarter-storage';
 import { Icon } from '../../components/ui';
 import { KickStarterForm } from './KickStarterForm';
 import type { KickStarterMedia } from '../../types';
@@ -14,6 +15,7 @@ export function KickStarterSettings() {
   const deleteKickStarter = useStore((s) => s.deleteKickStarter);
 
   const [formOpen, setFormOpen] = useState(false);
+  const [formSession, setFormSession] = useState(0);
   const [editingSourceId, setEditingSourceId] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
 
@@ -29,11 +31,13 @@ export function KickStarterSettings() {
 
   const openNewSource = useCallback(() => {
     setEditingSourceId(null);
+    setFormSession((session) => session + 1);
     setFormOpen(true);
   }, []);
 
   const openEditSource = useCallback((source: { id: string }) => {
     setEditingSourceId(source.id);
+    setFormSession((session) => session + 1);
     setFormOpen(true);
   }, []);
 
@@ -55,10 +59,22 @@ export function KickStarterSettings() {
 
   const handleDelete = useCallback((id: string) => {
     if (confirm('Delete this motivation source?')) {
+      const source = kickStarters.find((item) => item.id === id);
       deleteKickStarter(id);
+      if (source) {
+        void Promise.allSettled(
+          source.media
+            .filter((media) => media.type !== 'text' && media.storageKey)
+            .map((media) => deleteMedia(media.storageKey)),
+        ).then((results) => {
+          if (results.some((result) => result.status === 'rejected')) {
+            flash('Source deleted, but some media files could not be removed.', false);
+          }
+        });
+      }
       flash('Source deleted');
     }
-  }, [deleteKickStarter, flash]);
+  }, [kickStarters, deleteKickStarter, flash]);
 
   if (!isNativePlatform) return null;
 
@@ -129,6 +145,7 @@ export function KickStarterSettings() {
       )}
 
       <KickStarterForm
+        key={formSession}
         open={formOpen}
         onClose={closeForm}
         onSave={handleSave}

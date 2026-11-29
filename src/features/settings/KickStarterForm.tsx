@@ -1,8 +1,10 @@
-﻿import { useState, useCallback } from 'react';
+﻿import { useState, useCallback, useRef } from 'react';
 import { Modal } from '../../components/ui';
 import { Icon } from '../../components/ui';
-import { saveMedia } from '../../lib/kickstarter-storage';
+import { deleteMedia, saveMedia } from '../../lib/kickstarter-storage';
 import type { KickStarterMedia, KickStarterMediaType } from '../../types';
+
+const EMPTY_MEDIA: KickStarterMedia[] = [];
 
 interface KickStarterFormProps {
   open: boolean;
@@ -18,12 +20,15 @@ export function KickStarterForm({
   onClose,
   onSave,
   sourceIndex,
-  initialMedia = [],
+  initialMedia = EMPTY_MEDIA,
   isEditing,
 }: KickStarterFormProps) {
-  const [mediaItems, setMediaItems] = useState<import('../../types').KickStarterMedia[]>(initialMedia);
+  const [mediaItems, setMediaItems] = useState<KickStarterMedia[]>(initialMedia);
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
-  const [uploadProgress, setUploadProgress] = useState<Record<string, number>>({});
+  const [uploadProgress, setUploadProgress] = useState<Record<string, { label: string; progress: number }>>({});
+  const [busy, setBusy] = useState(false);
+  const pendingKeys = useRef(new Set<string>());
+  const addedStorageKeys = useRef(new Set<string>());
 
   const flash = useCallback((text: string, ok = true) => {
     setMsg({ text, ok });
@@ -46,14 +51,20 @@ export function KickStarterForm({
 
     if (!file) return;
 
-    // Show progress for large files
-    if (file.size > 1024 * 1024) {
-      setUploadProgress(prev => ({ ...prev, [file.name]: 0 }));
-    }
+    const progressKey = crypto.randomUUID?.() ?? `${Date.now()}_${Math.random().toString(36).slice(2)}`;
+    pendingKeys.current.add(progressKey);
+    setBusy(true);
+    setUploadProgress((prev) => ({ ...prev, [progressKey]: { label: file.name, progress: 0 } }));
 
     try {
-      const media = await saveMedia(file);
-      const newMedia = {
+      const media = await saveMedia(file, (progress) => {
+        setUploadProgress((prev) => ({
+          ...prev,
+          [progressKey]: { label: file.name, progress },
+        }));
+      });
+      addedStorageKeys.current.add(media.storageKey);
+      const newMedia: KickStarterMedia = {
         id: crypto.randomUUID?.() ?? 'm_' + Date.now() + '_' + Math.random().toString(36).slice(2, 9),
         type,
         storageKey: media.storageKey,
@@ -62,28 +73,26 @@ export function KickStarterForm({
         label: file.name,
       };
       setMediaItems((prev) => [...prev, newMedia]);
-      setUploadProgress(prev => {
-        const next = { ...prev };
-        delete next[file.name];
-        return next;
-      });
       flash('Added ' + type);
     } catch (err) {
-      setUploadProgress(prev => {
+      flash('Failed to save: ' + (err instanceof Error ? err.message : 'Unknown error'), false);
+    } finally {
+      pendingKeys.current.delete(progressKey);
+      setUploadProgress((prev) => {
         const next = { ...prev };
-        delete next[file.name];
+        delete next[progressKey];
         return next;
       });
-      flash('Failed to save: ' + (err instanceof Error ? err.message : 'Unknown error'), false);
+      setBusy(pendingKeys.current.size > 0);
     }
   };
 
   const handleAddText = () => {
     const text = prompt('Enter your motivation text:');
     if (text?.trim()) {
-      const newMedia = {
+      const newMedia: KickStarterMedia = {
         id: crypto.randomUUID?.() ?? 'm_' + Date.now() + '_' + Math.random().toString(36).slice(2, 9),
-        type: 'text' as const,
+        type: 'text',
         storageKey: 'text_' + Date.now(),
         data: text.trim(),
         label: 'Text',
@@ -94,19 +103,39 @@ export function KickStarterForm({
   };
 
   const removeMedia = (id: string) => {
-    setMediaItems((prev) => prev.filter((m) => m.id !== id));
+    setMediaItems((prev) => prev.filter((item) => item.id !== id));
   };
 
-  const handleSave = () => {
+  const handleCancel = async () => {
+    setBusy(true);
+    await Promise.allSettled(Array.from(addedStorageKeys.current, (key) => deleteMedia(key)));
+    addedStorageKeys.current.clear();
+    setMediaItems(initialMedia);
+    onClose();
+    setBusy(false);
+  };
+
+  const handleSave = async () => {
+    if (busy) return;
     if (mediaItems.length === 0) {
       flash('Add at least one media item', false);
       return;
     }
+    setBusy(true);
+    const removedMedia = initialMedia.filter(
+      (initial) => initial.type !== 'text' && initial.storageKey && !mediaItems.some((item) => item.storageKey === initial.storageKey),
+    );
+    const cleanup = await Promise.allSettled(removedMedia.map((media) => deleteMedia(media.storageKey)));
+    if (cleanup.some((result) => result.status === 'rejected')) {
+      flash('Source was saved, but one or more removed files could not be cleaned up.', false);
+    }
     onSave(mediaItems);
+    addedStorageKeys.current.clear();
+    setBusy(false);
   };
 
   return (
-    <Modal open={open} onClose={onClose} title={isEditing ? 'Edit Source ' + sourceIndex : 'Add Source ' + sourceIndex}>
+    <Modal open={open} onClose={() => { if (!busy) void handleCancel(); }} title={isEditing ? 'Edit Source ' + sourceIndex : 'Add Source ' + sourceIndex}>
       <div className='flex flex-col gap-5'>
         {msg && (
           <div className='card animate-fade text-sm mb-3' style={{ borderColor: msg.ok ? 'var(--brand)' : 'var(--danger)' }}>
@@ -117,19 +146,28 @@ export function KickStarterForm({
           <div className='card p-3'>
             <p className='font-medium mb-2'>Media Items</p>
             <div className='flex flex-wrap gap-2 mb-3'>
-              <button className='btn btn-ghost text-sm' onClick={() => handleAddMedia('image')}>
+              <button className='btn btn-ghost text-sm' onClick={() => void handleAddMedia('image')} disabled={busy}>
                 <Icon name='image' className='h-3 w-3' /> Image
               </button>
-              <button className='btn btn-ghost text-sm' onClick={() => handleAddMedia('audio')}>
+              <button className='btn btn-ghost text-sm' onClick={() => void handleAddMedia('audio')} disabled={busy}>
                 <Icon name='music' className='h-3 w-3' /> Audio
               </button>
-              <button className='btn btn-ghost text-sm' onClick={() => handleAddMedia('video')}>
+              <button className='btn btn-ghost text-sm' onClick={() => void handleAddMedia('video')} disabled={busy}>
                 <Icon name='video' className='h-3 w-3' /> Video
               </button>
-              <button className='btn btn-ghost text-sm' onClick={handleAddText}>
+              <button className='btn btn-ghost text-sm' onClick={handleAddText} disabled={busy}>
                 <Icon name='flame' className='h-3 w-3' /> Text
               </button>
             </div>
+            {Object.entries(uploadProgress).map(([key, upload]) => (
+              <div key={key} className='flex items-center gap-2 p-2' style={{ background: 'var(--control)', borderRadius: 'var(--r-md)' }}>
+                <span className='text-sm flex-1 truncate'>Saving {upload.label}</span>
+                <div className='w-24 h-2 bg-gray-200 rounded-full overflow-hidden'>
+                  <div className='bg-brand h-full transition-all duration-150' style={{ width: upload.progress + '%' }} />
+                </div>
+                <span className='text-xs'>{upload.progress}%</span>
+              </div>
+            ))}
             {mediaItems.length > 0 ? (
               <div className='flex flex-col gap-2'>
                 {mediaItems.map((media) => (
@@ -138,11 +176,6 @@ export function KickStarterForm({
                       <Icon name={media.type === 'text' ? 'flame' : media.type} className='h-4 w-4' />
                     </span>
                     <span className='text-sm flex-1 truncate'>{media.label}</span>
-                    {media.label && uploadProgress[media.label] !== undefined && (
-                      <div className='w-24 h-2 bg-gray-200 rounded-full overflow-hidden'>
-                        <div className='bg-brand h-full transition-all duration-300' style={{ width: uploadProgress[media.label] + '%' }} />
-                      </div>
-                    )}
                     <button className='btn btn-ghost !px-2' onClick={() => removeMedia(media.id)} aria-label='Remove'>
                       <Icon name='close' className='h-3 w-3' />
                     </button>
@@ -154,8 +187,8 @@ export function KickStarterForm({
             )}
           </div>
           <div className='flex gap-2'>
-            <button className='btn btn-ghost flex-1' onClick={onClose}>Cancel</button>
-            <button className='btn btn-primary flex-1' onClick={handleSave}>
+            <button className='btn btn-ghost flex-1' onClick={() => void handleCancel()} disabled={busy}>Cancel</button>
+            <button className='btn btn-primary flex-1' onClick={handleSave} disabled={busy}>
               {isEditing ? 'Save changes' : 'Add source'}
             </button>
           </div>

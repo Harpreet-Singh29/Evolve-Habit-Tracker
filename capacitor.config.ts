@@ -1,13 +1,13 @@
 ﻿import type { CapacitorConfig } from '@capacitor/cli';
 
 /**
- * Evolve â€” live Capacitor WebView.
+ * Evolve — live Capacitor WebView.
  *
  * The APK contains NO bundled web assets. It loads the app directly from the
  * Vercel production origin on every launch, so any push to `main` is visible
- * the next time the app is opened â€” no reinstall needed.
+ * the next time the app is opened — no reinstall needed.
  *
- * *** LOCKED ORIGIN â€” DO NOT CHANGE ***
+ * *** LOCKED ORIGIN — DO NOT CHANGE ***
  * https://evolve-habit-tracker-two.vercel.app is baked into the installed APK
  * and is the key for the WebView's localStorage. Changing it would (a) never
  * reach already-installed APKs and (b) strand existing habit data under the
@@ -37,4 +37,3 @@ const config: CapacitorConfig = {
 };
 
 export default config;
-

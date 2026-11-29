@@ -109,6 +109,40 @@ interface KickStarterModalProps {
   source: KickStarterSource | null;
 }
 
+interface StoredMediaProps {
+  media: KickStarterSource['media'][number];
+  src?: string;
+  onError: (message: string) => void;
+}
+
+function StoredMedia({ media, src, onError }: StoredMediaProps) {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const mediaSrc = src || media.data || '';
+
+  if (!mediaSrc || failedSrc === mediaSrc) {
+    return <p className="text-sm" role="alert">Could not load this {media.type}. It may have been removed or is an unsupported format.</p>;
+  }
+
+  const handleError = () => {
+    setFailedSrc(mediaSrc);
+    onError('file missing, unreadable, or unsupported by this device');
+  };
+
+  if (media.type === 'image') {
+    return (
+      <img src={mediaSrc} alt={media.label || 'Motivation image'} className="max-w-full h-auto rounded-lg"
+        style={{ maxHeight: '40vh', objectFit: 'contain' }} onError={handleError} />
+    );
+  }
+  if (media.type === 'video') {
+    return (
+      <video src={mediaSrc} controls className="max-w-full rounded-lg" style={{ maxHeight: '50vh' }}
+        autoPlay playsInline onError={handleError} />
+    );
+  }
+  return <audio src={mediaSrc} controls className="w-full" autoPlay onError={handleError} />;
+}
+
 export function KickStarterModal({ open, onClose, source }: KickStarterModalProps) {
   const [mediaUrls, setMediaUrls] = useState<Record<string, string>>({});
 
@@ -125,10 +159,12 @@ export function KickStarterModal({ open, onClose, source }: KickStarterModalProp
 
   // Load media URLs when source changes
   useEffect(() => {
-    if (!source) return;
+    let cancelled = false;
+    if (!source) return () => { cancelled = true; };
     const loadUrls = async () => {
       const urls: Record<string, string> = {};
       for (const media of source.media) {
+        if (media.type === 'text') continue;
         try {
           urls[media.id] = await getMediaUrl(media.storageKey);
         } catch (err) {
@@ -136,9 +172,10 @@ export function KickStarterModal({ open, onClose, source }: KickStarterModalProp
           urls[media.id] = '';
         }
       }
-      setMediaUrls(urls);
+      if (!cancelled) setMediaUrls(urls);
     };
-    loadUrls();
+    void loadUrls();
+    return () => { cancelled = true; };
   }, [source]);
 
   if (!open || !source) return null;
@@ -161,26 +198,12 @@ export function KickStarterModal({ open, onClose, source }: KickStarterModalProp
           {source.media.map((media) => (
             <div key={media.id} className="flex flex-col gap-2">
               {media.label && <p className="muted text-sm">{media.label}</p>}
-              {media.type === 'image' && (
-                <img 
-                  src={mediaUrls[media.id] || media.data} 
-                  alt={media.label || 'Motivation image'} 
-                  className="max-w-full h-auto rounded-lg"
-                  style={{ maxHeight: '40vh', objectFit: 'contain' }}
+              {(media.type === 'image' || media.type === 'video' || media.type === 'audio') && (
+                <StoredMedia
+                  media={media}
+                  src={mediaUrls[media.id]}
+                  onError={(message) => console.error(`Failed to load ${media.type} media ${media.id}: ${message}`)}
                 />
-              )}
-              {media.type === 'video' && (
-                <video 
-                  src={mediaUrls[media.id] || media.data} 
-                  controls 
-                  className="max-w-full rounded-lg"
-                  style={{ maxHeight: '50vh' }}
-                  autoPlay
-                  playsInline
-                />
-              )}
-              {media.type === 'audio' && (
-                <audio src={mediaUrls[media.id] || media.data} controls className="w-full" autoPlay />
               )}
               {media.type === 'text' && (
                 <div className="card p-4 text-center min-h-[120px] flex items-center justify-center">
