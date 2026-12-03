@@ -1,0 +1,12 @@
+{
+  "version": "1.0",
+  "name": "Evolve Habit Tracker",
+  "description": "A local-first habit tracker. No account, no sync, no data leaving your device.",
+  "resources": [
+    {
+      "url": "https://evolve-habit-tracker-two.vercel.app/",
+      "type": "web",
+      "title": "Evolve Habit Tracker"
+    }
+  ]
+}

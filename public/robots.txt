@@ -1,0 +1,8 @@
+# Evolve Habit Tracker
+# No account, no sync, no data leaving your device.
+# All content is user-generated and private (localStorage only).
+
+User-agent: *
+Disallow: /
+
+# No sitemap - this is a client-side only app with no public indexable content

@@ -56,13 +56,14 @@ export function Layout({
           )}
           <div className="muted text-xs">Habit tracker</div>
         </div>
-        <nav className="flex flex-col gap-1 px-3 pt-6">
+        <nav aria-label="Main navigation" className="flex flex-col gap-1 px-3 pt-6">
           {TABS.map((t) => (
             <button
               key={t.id}
               onClick={() => onTab(t.id)}
               className={`btn justify-start !px-3 ${tab === t.id ? '' : 'muted'}`}
               style={tab === t.id ? { background: 'var(--brand)', color: 'var(--brand-text)' } : undefined}
+              aria-current={tab === t.id ? 'page' : undefined}
             >
               <Icon name={t.icon} />
               <span>{t.label}</span>
@@ -95,7 +96,7 @@ export function Layout({
       </main>
 
       {/* Mobile bottom tab bar */}
-      <nav
+      <nav aria-label="Main navigation"
         className="fixed inset-x-0 bottom-0 z-40 flex lg:hidden"
         style={{ background: 'var(--surface-3)', borderTop: '1px solid var(--border)', paddingBottom: 'env(safe-area-inset-bottom)', boxShadow: 'var(--shadow-lg)' }}
       >
@@ -105,6 +106,7 @@ export function Layout({
             onClick={() => onTab(t.id)}
             className={`tap flex flex-1 flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-medium ${tab === t.id ? '' : 'muted'}`}
             style={tab === t.id ? { color: 'var(--brand)' } : undefined}
+            aria-current={tab === t.id ? 'page' : undefined}
           >
             <Icon name={t.icon} className="h-5 w-5" />
             <span>{t.label}</span>

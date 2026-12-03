@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useReducer, useRef, useState, Suspense, lazy } from 'react';
 import type { Habit, Task } from './types';
 import { useStore } from './store/useStore';
 import { Layout, type Tab } from './components/Layout';
@@ -7,8 +7,10 @@ import { TaskForm, type TaskDraft } from './features/habits/TaskForm';
 import { TodayView } from './features/habits/TodayView';
 import { HabitsView } from './features/habits/HabitsView';
 import { TasksView } from './features/habits/TasksView';
-import { StatsView } from './features/stats/StatsView';
-import { SettingsView } from './features/settings/SettingsView';
+
+// Code-split non-critical views to reduce initial bundle size
+const StatsView = lazy(() => import('./features/stats/StatsView').then(m => ({ default: m.StatsView })));
+const SettingsView = lazy(() => import('./features/settings/SettingsView').then(m => ({ default: m.SettingsView })));
 
 // Detect if running in Capacitor Android WebView
 const isAndroidWebView = () => {
@@ -247,9 +249,15 @@ export default function App() {
         {tab === 'today' && <TodayView onAdd={openNewHabit} onAddTask={openTasksTab} />}
         {tab === 'habits' && <HabitsView onAdd={openNewHabit} onEdit={openEditHabit} />}
         {tab === 'tasks' && <TasksView />}
-        {tab === 'stats' && <StatsView />}
+        {tab === 'stats' && (
+          <Suspense fallback={null}>
+            <StatsView />
+          </Suspense>
+        )}
         {tab === 'settings' && (
-          <SettingsView theme={theme} onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))} />
+          <Suspense fallback={null}>
+            <SettingsView theme={theme} onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))} />
+          </Suspense>
         )}
       </Layout>
       <HabitForm open={habitFormOpen} onClose={closeHabitForm} onSave={saveHabit} initial={editingHabit} />
