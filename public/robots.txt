@@ -3,6 +3,6 @@
 # All content is user-generated and private (localStorage only).
 
 User-agent: *
-Disallow: /
+Allow: /
 
-# No sitemap - this is a client-side only app with no public indexable content
+# No sitemap - this is a client-side only app with no public indexable content beyond the landing page
