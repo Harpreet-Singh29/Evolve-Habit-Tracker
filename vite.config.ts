@@ -2,9 +2,27 @@ import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 
+/** Transform index.html to make CSS non-render-blocking with media="print" onload pattern */
+function htmlTransformPlugin() {
+  return {
+    name: 'html-transform',
+    transformIndexHtml(html: string) {
+      // Fix render-blocking CSS: add media="print" onload="this.media='all'"
+      // Match the injected stylesheet link (crossorigin attribute added by Vite)
+      html = html.replace(
+        /<link rel="stylesheet" crossorigin href="(\/assets\/index-[^"]+\.css)">/,
+        '<link rel="stylesheet" crossorigin href="$1" media="print" onload="this.media=\'all\'"><noscript><link rel="stylesheet" crossorigin href="$1"></noscript>'
+      );
+
+      return html;
+    },
+  };
+}
+
 export default defineConfig({
   plugins: [
     react(),
+    htmlTransformPlugin(),
     VitePWA({
       registerType: 'autoUpdate',
       // CRITICAL: never auto-inject a registration script into index.html.

@@ -2,11 +2,32 @@
   "version": "1.0",
   "name": "Evolve Habit Tracker",
   "description": "A local-first habit tracker. No account, no sync, no data leaving your device.",
-  "resources": [
+  "entries": [
     {
       "url": "https://evolve-habit-tracker-two.vercel.app/",
       "type": "web",
-      "title": "Evolve Habit Tracker"
+      "title": "Evolve Habit Tracker",
+      "description": "A local-first habit tracker. No account, no sync, no data leaving your device."
+    },
+    {
+      "url": "https://evolve-habit-tracker-two.vercel.app/manifest.webmanifest",
+      "type": "manifest",
+      "title": "PWA Manifest"
+    },
+    {
+      "url": "https://evolve-habit-tracker-two.vercel.app/icons/icon-192.png",
+      "type": "image",
+      "title": "App Icon 192x192"
+    },
+    {
+      "url": "https://evolve-habit-tracker-two.vercel.app/icons/icon-512.png",
+      "type": "image",
+      "title": "App Icon 512x512"
+    },
+    {
+      "url": "https://evolve-habit-tracker-two.vercel.app/icons/maskable-512.png",
+      "type": "image",
+      "title": "Maskable App Icon 512x512"
     }
   ]
 }
