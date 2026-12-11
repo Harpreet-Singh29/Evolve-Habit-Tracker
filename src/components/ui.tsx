@@ -3,8 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { getMediaUrl } from '../lib/kickstarter-storage';
 import type { KickStarterSource } from '../types';
 
-export function Icon({ name, className = 'h-5 w-5' }: { name: string; className?: string }) {
-  const paths: Record<string, ReactNode> = {
+const ICON_PATHS = {
     today: <><rect x="3" y="4" width="18" height="17" rx="3" /><path d="M8 2v4M16 2v4M3 10h18" /></>,
     habits: <><path d="M4 6h16M4 12h16M4 18h10" /></>,
     stats: <><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></>,
@@ -27,10 +26,16 @@ export function Icon({ name, className = 'h-5 w-5' }: { name: string; className?
     image: <><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="M21 15l-5-5L5 21" /></>,
     music: <><path d="M9 18V5l12-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" /></>,
     video: <><polygon points="23 7 16 12 23 17 23 7" /><rect x="1" y="5" width="15" height="14" rx="2" /></>,
-  };
+    play: <polygon points="6 4 20 12 6 20 6 4" />,
+    'refresh-cw': <><polyline points="23 4 23 10 17 10" /><polyline points="1 20 1 14 7 14" /><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" /></>,
+} satisfies Record<string, ReactNode>;
+
+export type IconName = keyof typeof ICON_PATHS;
+
+export function Icon({ name, className = 'h-5 w-5' }: { name: IconName; className?: string }) {
   return (
     <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      {paths[name] ?? paths.today}
+      {ICON_PATHS[name] ?? ICON_PATHS.today}
     </svg>
   );
 }
@@ -69,7 +74,7 @@ export function useMediaPicker() {
   return { pickFiles, fileToDataUrl };
 }
 
-export function EmptyState({ icon, title, hint, action }: { icon?: string; title: string; hint?: string; action?: ReactNode }) {
+export function EmptyState({ icon, title, hint, action }: { icon?: IconName; title: string; hint?: string; action?: ReactNode }) {
   return (
     <div className="flex flex-col items-center justify-center gap-3 py-16 text-center animate-fade">
       <div className="control p-4" style={{ borderRadius: 'var(--r-xl)' }}>

@@ -49,9 +49,11 @@ android/.idea/
 *.class
 *.hprof
 
-# LIVE WebView APK is a THIN shell: `cap sync` re-copies the web bundle here,
-# but server.url makes the WebView load from Vercel instead. Never commit/ship
-# this bundle (keep assets/capacitor.config.json + capacitor.plugins.json).
+# HYBRID WebView APK: `cap sync` copies the web bundle here as the OFFLINE
+# FALLBACK (served by the native shell under the locked origin when the
+# device is offline; the live Vercel origin is always preferred). This is
+# generated output — never commit it; cap:sync / release CI regenerates it
+# from source. Keep assets/capacitor.config.json + capacitor.plugins.json.
 android/app/src/main/assets/public/
 
 # -----------------------------------------------------------------------------

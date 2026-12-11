@@ -61,6 +61,13 @@ export function HabitForm({
   const set = <K extends keyof HabitDraft>(k: K, v: HabitDraft[K]) =>
     setDraft((d) => ({ ...d, [k]: v }));
 
+  /** timesPerWeek requires at least one selected day (Adjutant evaluates
+   *  only selected days; a dayless weekly habit would never be evaluated). */
+  const missingDays = (): boolean => {
+    const s = draft.schedule;
+    return s.type === 'timesPerWeek' && (!s.days || s.days.length === 0);
+  };
+
   /** Check if timesPerWeek has more selected days than target (blocks save). */
   const exceedsTarget = (): boolean => {
     const s = draft.schedule;
@@ -98,6 +105,7 @@ export function HabitForm({
     const name = draft.name.trim();
     if (!name) return;
     if (draft.schedule.type === 'weekdays' && draft.schedule.days.length === 0) return;
+    if (missingDays()) return; // timesPerWeek requires >= 1 selected day
     if (exceedsTarget()) return; // block submit if days > target
     onSave({ ...draft, name });
   };
@@ -220,6 +228,11 @@ export function HabitForm({
                     />
                     <span className="w-6 text-center font-semibold">{tpw.target}</span>
                   </div>
+                  {missingDays() && (
+                    <p className="mt-2 text-xs" style={{ color: 'var(--warning)' }} role="status">
+                      Select at least one day — the Adjutant only evaluates selected days.
+                    </p>
+                  )}
                   {hint && (
                     <p className="mt-2 text-xs" style={{ color: 'var(--warning)' }} role="status">
                       {hint}
@@ -230,9 +243,21 @@ export function HabitForm({
             })()}
         </div>
 
+        <div>
+          <label className="muted mb-1 block text-sm">Reminder (optional)</label>
+          <input
+            type="time"
+            className="input"
+            value={draft.reminder ?? ''}
+            onChange={(e) => set('reminder', e.target.value || undefined)}
+            aria-label="Reminder time"
+          />
+          <p className="muted mt-1 text-xs">We'll notify you at this time on days this habit is due.</p>
+        </div>
+
         <div className="flex gap-2 pt-1">
           <button className="btn btn-ghost flex-1" onClick={onClose}>Cancel</button>
-          <button className="btn btn-primary flex-1" onClick={submit} disabled={!draft.name.trim() || exceedsTarget()}>
+          <button className="btn btn-primary flex-1" onClick={submit} disabled={!draft.name.trim() || exceedsTarget() || missingDays()}>
             {initial ? 'Save changes' : 'Add habit'}
           </button>
         </div>

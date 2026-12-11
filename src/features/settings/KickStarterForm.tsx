@@ -162,8 +162,8 @@ export function KickStarterForm({
             {Object.entries(uploadProgress).map(([key, upload]) => (
               <div key={key} className='flex items-center gap-2 p-2' style={{ background: 'var(--control)', borderRadius: 'var(--r-md)' }}>
                 <span className='text-sm flex-1 truncate'>Saving {upload.label}</span>
-                <div className='w-24 h-2 bg-gray-200 rounded-full overflow-hidden'>
-                  <div className='bg-brand h-full transition-all duration-150' style={{ width: upload.progress + '%' }} />
+                <div className='w-24 h-2 rounded-full overflow-hidden' style={{ background: 'var(--border)' }}>
+                  <div className='h-full transition-all duration-150' style={{ width: upload.progress + '%', background: 'var(--brand)' }} />
                 </div>
                 <span className='text-xs'>{upload.progress}%</span>
               </div>
@@ -173,7 +173,7 @@ export function KickStarterForm({
                 {mediaItems.map((media) => (
                   <div key={media.id} className='flex items-center gap-2 p-2' style={{ background: 'var(--control)', borderRadius: 'var(--r-md)' }}>
                     <span style={{ color: 'var(--brand)' }}>
-                      <Icon name={media.type === 'text' ? 'flame' : media.type} className='h-4 w-4' />
+                      <Icon name={media.type === 'text' ? 'flame' : media.type === 'audio' ? 'music' : media.type} className='h-4 w-4' />
                     </span>
                     <span className='text-sm flex-1 truncate'>{media.label}</span>
                     <button className='btn btn-ghost !px-2' onClick={() => removeMedia(media.id)} aria-label='Remove'>

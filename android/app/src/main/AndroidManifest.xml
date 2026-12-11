@@ -56,12 +56,29 @@
             android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
         </provider>
+
+        <!-- Home-screen widget for Adjutant -->
+        <receiver
+            android:name=".widget.AdjutantWidgetProvider"
+            android:exported="true"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/appwidget_info" />
+        </receiver>
     </application>
 
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Required by ConnectivityManager checks that pick live vs bundled mode -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- NOTE: deliberately no REQUEST_INSTALL_PACKAGES. Play Protect flags
          APKs that can install their own downloads, so updates are delivered
          by opening the GitHub release in the user's browser instead. -->
+    <!-- Local Notifications permission (required for @capacitor/local-notifications) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 </manifest>

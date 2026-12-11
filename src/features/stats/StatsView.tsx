@@ -3,7 +3,8 @@ import { useStore } from '../../store/useStore';
 import { formatDate, getTodayLocal, monthLabel } from '../../lib/dates';
 import { bestStreak, completionRate, currentStreak, heatmap } from '../../lib/streaks';
 import { ensureContrast, habitFill } from '../../lib/color';
-import { EmptyState, Icon } from '../../components/ui';
+import { EmptyState, Icon, Modal, type IconName } from '../../components/ui';
+import { resolveAdjutantDisplayTitle } from '../../lib/adjutant';
 
 function Heatmap({ habitId }: { habitId: string }) {
   const habits = useStore((s) => s.habits);
@@ -44,19 +45,106 @@ function Heatmap({ habitId }: { habitId: string }) {
   );
 }
 
+export function AdjutantPopup({ open, onClose, outstandingAdjutantRestrictions, privileges, onAtone }: {
+  open: boolean;
+  onClose: () => void;
+  outstandingAdjutantRestrictions: { id: string; title: string; count: number; sourceItemType: 'habit' | 'task'; sourceItemName: string }[];
+  privileges: number;
+  onAtone: (id: string) => void;
+}) {
+  const [pendingAtoneId, setPendingAtoneId] = useState<string | null>(null);
+  if (!open) return null;
+
+  const confirmAtone = () => {
+    if (pendingAtoneId) onAtone(pendingAtoneId);
+    setPendingAtoneId(null);
+  };
+
+  return (
+    <>
+    <Modal open={open} onClose={onClose} title="Outstanding Adjutant restrictions">
+      <div className="flex flex-col gap-3 max-h-[60vh] overflow-y-auto">
+        {outstandingAdjutantRestrictions.length === 0 ? (
+          <div className="flex flex-col items-center justify-center gap-3 py-8 text-center">
+            <div className="control p-4" style={{ borderRadius: 'var(--r-xl)' }}>
+              <span style={{ color: 'var(--success)' }}>
+                <Icon name="check" className="h-8 w-8" />
+              </span>
+            </div>
+            <h3 className="font-semibold">No outstanding Adjutant restrictions</h3>
+            <p className="muted max-w-sm text-sm">Great job! You're all caught up.</p>
+          </div>
+        ) : (
+          <>
+            <div className="flex items-center justify-between mb-3">
+              <div className="flex items-center gap-2">
+                <span className="control px-3 py-1 rounded-full text-sm font-semibold" style={{ background: 'var(--brand)', color: 'var(--brand-text)' }}>
+                  Privileges: {privileges}/2
+                </span>
+              </div>
+            </div>
+            <div className="flex flex-col gap-2">
+              {outstandingAdjutantRestrictions.map((r) => (
+                <div key={r.id} className="card flex items-center justify-between gap-3 animate-fade">
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate font-semibold">{r.title}</div>
+                    <div className="muted text-xs flex items-center gap-2">
+                      <span className="flex items-center gap-1">
+                        <Icon name={r.sourceItemType === 'habit' ? 'habits' : 'tasks'} className="h-3 w-3" />
+                        {r.sourceItemName}
+                      </span>
+                      {r.count > 1 && (
+                        <span className="font-medium" style={{ color: 'var(--brand)' }}>×{r.count}</span>
+                      )}
+                    </div>
+                  </div>
+                  <button
+                    className="btn btn-primary flex-shrink-0"
+                    onClick={() => setPendingAtoneId(r.id)}
+                    style={{ minWidth: '80px' }}
+                  >
+                    Atone
+                  </button>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+      </div>
+    </Modal>
+    <Modal open={pendingAtoneId !== null} onClose={() => setPendingAtoneId(null)} title="Adjutant">
+      <p className="mb-4">Morally It's a</p>
+      <div className="flex gap-2">
+        <button className="btn btn-ghost flex-1" onClick={() => setPendingAtoneId(null)}>Lie</button>
+        <button className="btn btn-primary flex-1" onClick={confirmAtone}>Truth</button>
+      </div>
+    </Modal>
+    </>
+  );
+}
+
 export function StatsView() {
   const habits = useStore((s) => s.habits);
   const entries = useStore((s) => s.entries);
   const active = habits.filter((h) => !h.archived);
   const [selected, setSelected] = useState<string | null>(null);
   const today = getTodayLocal();
+  const outstandingAdjutantRestrictions = useStore((s) => s.outstandingAdjutantRestrictions);
+  const adjutantTitles = useStore((s) => s.adjutantTitles);
+  const privileges = useStore((s) => s.privileges);
+  const atoneAdjutantRestriction = useStore((s) => s.atoneAdjutantRestriction);
+  const [adjutantPopupOpen, setAdjutantPopupOpen] = useState(false);
 
-  const totalDone = entries.filter((e) => e.done).length;
   const bestOverall = active.reduce((m, h) => Math.max(m, bestStreak(h, entries)), 0);
 
   if (active.length === 0) {
     return <EmptyState icon="stats" title="No stats yet" hint="Track a few days and your streaks will appear here." />;
   }
+
+  const handleAtone = (id: string) => {
+    atoneAdjutantRestriction(id);
+    // Keep popup open
+  };
 
   return (
     <div className="flex flex-col gap-5">
@@ -66,13 +154,24 @@ export function StatsView() {
       </div>
 
       <div className="grid grid-cols-3 gap-3">
-        {[
-          { label: 'Habits', value: active.length, icon: 'habits' },
-          { label: 'Check-ins', value: totalDone, icon: 'check' },
-          { label: 'Best streak', value: bestOverall, icon: 'flame' },
-        ].map((s) => (
-          <div key={s.label} className="card flex flex-col items-center gap-1 py-4 text-center">
-            <Icon name={s.icon} className="h-5 w-5 muted" />
+        {([
+          { label: 'Habits', value: active.length, icon: 'habits' as IconName | undefined, emoji: undefined as string | undefined, onClick: undefined as (() => void) | undefined },
+          { label: 'Adjutant', value: outstandingAdjutantRestrictions.reduce((sum, r) => sum + r.count, 0), icon: undefined as IconName | undefined, emoji: '💀' as string | undefined, onClick: () => setAdjutantPopupOpen(true) as (() => void) | undefined },
+          { label: 'Best streak', value: bestOverall, icon: 'flame' as IconName | undefined, emoji: undefined as string | undefined, onClick: undefined as (() => void) | undefined },
+        ]).map((s) => (
+          <div
+            key={s.label}
+            className={`card flex flex-col items-center gap-1 py-4 text-center ${s.onClick ? 'tap cursor-pointer active:scale-[0.98]' : ''}`}
+            onClick={s.onClick}
+            role={s.onClick ? 'button' : undefined}
+            tabIndex={s.onClick ? 0 : undefined}
+            onKeyDown={s.onClick ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); s.onClick?.(); }} : undefined}
+          >
+            {s.emoji ? (
+              <span aria-hidden="true" className="text-xl leading-none">{s.emoji}</span>
+            ) : s.icon ? (
+              <Icon name={s.icon} className="h-5 w-5 muted" />
+            ) : null}
             <div className="text-2xl font-bold">{s.value}</div>
             <div className="muted text-[11px]">{s.label}</div>
           </div>
@@ -134,6 +233,20 @@ export function StatsView() {
       <p className="muted text-center text-xs">
         {formatDate(today, { month: 'long', year: 'numeric' })} · data stays local
       </p>
+
+      <AdjutantPopup
+        open={adjutantPopupOpen}
+        onClose={() => setAdjutantPopupOpen(false)}
+        outstandingAdjutantRestrictions={outstandingAdjutantRestrictions.map(r => ({
+          id: r.id,
+          title: resolveAdjutantDisplayTitle(r, adjutantTitles),
+          count: r.count,
+          sourceItemType: r.sourceItemType,
+          sourceItemName: r.sourceItemName,
+        }))}
+        privileges={privileges}
+        onAtone={handleAtone}
+      />
     </div>
   );
 }

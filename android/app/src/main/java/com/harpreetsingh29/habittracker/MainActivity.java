@@ -7,12 +7,21 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Color;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.util.Log;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.activity.result.ActivityResultLauncher;
@@ -46,6 +55,14 @@ public class MainActivity extends BridgeActivity {
     
     private static final String TAG = "EvolveMainActivity";
     private ActivityResultLauncher<String> createBackupFileLauncher;
+
+    // Hybrid offline fallback state
+    private HybridFallbackClient hybridClient;
+    private String liveUrl;
+    private volatile boolean networkValidated = false;
+    private ConnectivityManager.NetworkCallback networkCallback;
+    private View loadErrorOverlay;
+    private String cachedBundleVersion;
     
     // GitHub API constants
     private static final String GITHUB_API_URL = "https://api.github.com/repos/Harpreet-Singh29/Evolve-Habit-Tracker/releases/latest";
@@ -99,8 +116,232 @@ public class MainActivity extends BridgeActivity {
     
     @Override
     public void onDestroy() {
+        unregisterNetworkCallback();
         super.onDestroy();
         executorService.shutdown();
+    }
+
+    /**
+     * BridgeActivity.load() creates the Capacitor bridge and starts loading
+     * the live URL. Installing the hybrid client right after lets us swap in
+     * the fallback-aware client before any page finishes loading; when the
+     * device is already offline we immediately reload so the first paint
+     * comes from the bundle instead of a failed network request.
+     */
+    @Override
+    protected void load() {
+        super.load();
+        installHybridClient();
+    }
+
+    private void installHybridClient() {
+        if (getBridge() == null || getBridge().getWebView() == null) {
+            Log.w(TAG, "Hybrid client not installed: bridge unavailable");
+            return;
+        }
+        liveUrl = getBridge().getServerUrl();
+        if (liveUrl == null || liveUrl.isEmpty()) {
+            liveUrl = "https://evolve-habit-tracker-two.vercel.app";
+        }
+        String lockedHost = Uri.parse(liveUrl).getHost();
+        if (lockedHost == null) lockedHost = "evolve-habit-tracker-two.vercel.app";
+
+        networkValidated = isNetworkValidated();
+        // Initial mode keys off the INTERNET capability, not VALIDATED:
+        // right after connecting (or toggling airplane mode off) validation
+        // lags the actual network, and a live load attempted then either
+        // succeeds or fails into the one-time fallback in the client.
+        // Truly offline (airplane mode: no active network / no INTERNET)
+        // still starts bundled immediately.
+        HybridFallbackClient.Mode initialMode = hasInternetCapability()
+                ? HybridFallbackClient.Mode.LIVE
+                : HybridFallbackClient.Mode.OFFLINE_FALLBACK;
+
+        hybridClient = new HybridFallbackClient(this, getBridge(), new HybridFallbackClient.Listener() {
+            @Override
+            public String getLiveUrl() {
+                return liveUrl;
+            }
+
+            @Override
+            public void onFallbackActivated() {
+                runOnUiThread(() -> Toast.makeText(
+                        MainActivity.this, "Offline — using the bundled copy of Evolve", Toast.LENGTH_SHORT).show());
+            }
+
+            @Override
+            public void onLoadFailed() {
+                showLoadErrorOverlay();
+            }
+        }, initialMode, lockedHost);
+
+        getBridge().setWebViewClient(hybridClient);
+        registerNetworkCallback();
+
+        if (initialMode == HybridFallbackClient.Mode.OFFLINE_FALLBACK) {
+            WebView webView = getBridge().getWebView();
+            webView.stopLoading();
+            webView.loadUrl(liveUrl);
+            Toast.makeText(this, "Offline — using the bundled copy of Evolve", Toast.LENGTH_SHORT).show();
+            Log.i(TAG, "Offline at launch — serving bundled fallback for " + lockedHost);
+        } else {
+            Log.i(TAG, "Network present at launch — loading live origin " + liveUrl);
+        }
+    }
+
+    private boolean hasInternetCapability() {
+        try {
+            ConnectivityManager cm = getSystemService(ConnectivityManager.class);
+            if (cm == null) return false;
+            Network network = cm.getActiveNetwork();
+            if (network == null) return false;
+            NetworkCapabilities caps = cm.getNetworkCapabilities(network);
+            return caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
+        } catch (Exception e) {
+            Log.w(TAG, "Internet capability check failed", e);
+            return false;
+        }
+    }
+
+    private boolean isNetworkValidated() {
+        try {
+            ConnectivityManager cm = getSystemService(ConnectivityManager.class);
+            if (cm == null) return false;
+            Network network = cm.getActiveNetwork();
+            if (network == null) return false;
+            NetworkCapabilities caps = cm.getNetworkCapabilities(network);
+            return caps != null
+                    && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+        } catch (Exception e) {
+            Log.w(TAG, "Connectivity check failed", e);
+            return false;
+        }
+    }
+
+    private void registerNetworkCallback() {
+        try {
+            ConnectivityManager cm = getSystemService(ConnectivityManager.class);
+            if (cm == null) return;
+            networkCallback = new ConnectivityManager.NetworkCallback() {
+                @Override
+                public void onAvailable(Network network) {
+                    networkValidated = isNetworkValidated();
+                }
+
+                @Override
+                public void onLost(Network network) {
+                    networkValidated = false;
+                }
+
+                @Override
+                public void onCapabilitiesChanged(Network network, NetworkCapabilities caps) {
+                    networkValidated = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                            && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+                }
+            };
+            cm.registerDefaultNetworkCallback(networkCallback);
+        } catch (Exception e) {
+            Log.w(TAG, "Network callback registration failed", e);
+        }
+    }
+
+    private void unregisterNetworkCallback() {
+        try {
+            if (networkCallback != null) {
+                ConnectivityManager cm = getSystemService(ConnectivityManager.class);
+                if (cm != null) cm.unregisterNetworkCallback(networkCallback);
+                networkCallback = null;
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "Network callback unregister failed", e);
+        }
+    }
+
+    /** Active hybrid load mode for the web layer: "LIVE" or "OFFLINE_FALLBACK". */
+    @JavascriptInterface
+    public String getLoadMode() {
+        return hybridClient != null ? hybridClient.getMode().name() : "LIVE";
+    }
+
+    /** Version of the bundled offline copy (bundle-meta.json), for the web-side skew guard. */
+    @JavascriptInterface
+    public String getBundleVersion() {
+        if (cachedBundleVersion != null) return cachedBundleVersion;
+        try (java.io.InputStream in = getAssets().open("public/bundle-meta.json")) {
+            byte[] buffer = new byte[4096];
+            StringBuilder sb = new StringBuilder();
+            int read;
+            while ((read = in.read(buffer)) != -1) {
+                sb.append(new String(buffer, 0, read, java.nio.charset.StandardCharsets.UTF_8));
+            }
+            cachedBundleVersion = new JSONObject(sb.toString()).optString("version", BuildConfig.VERSION_NAME);
+        } catch (Exception e) {
+            cachedBundleVersion = BuildConfig.VERSION_NAME;
+        }
+        return cachedBundleVersion;
+    }
+
+    /** Re-evaluate connectivity and (re)load: live if online, bundled if still offline. */
+    @JavascriptInterface
+    public void reloadLive() {
+        runOnUiThread(() -> {
+            hideLoadErrorOverlay();
+            if (hybridClient == null || getBridge() == null) return;
+            boolean online = hasInternetCapability();
+            networkValidated = isNetworkValidated();
+            hybridClient.resetForRetry(online);
+            getBridge().getWebView().loadUrl(liveUrl);
+            if (!online) {
+                Toast.makeText(this, "Still offline — using the bundled copy", Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+
+    private void showLoadErrorOverlay() {
+        runOnUiThread(() -> {
+            if (loadErrorOverlay != null) return;
+            boolean isLightTheme = getSharedPreferences("evolve", MODE_PRIVATE)
+                    .getBoolean("lightTheme", !isSystemInDarkTheme());
+            int bg = isLightTheme ? 0xFFEEF0F3 : 0xFF18181B;
+            int fg = isLightTheme ? 0xFF1A1D21 : 0xFFFAFAFA;
+
+            LinearLayout layout = new LinearLayout(this);
+            layout.setOrientation(LinearLayout.VERTICAL);
+            layout.setGravity(Gravity.CENTER);
+            layout.setBackgroundColor(bg);
+            int pad = (int) (32 * getResources().getDisplayMetrics().density);
+            layout.setPadding(pad, pad, pad, pad);
+
+            TextView message = new TextView(this);
+            message.setText("Evolve couldn't load.\n\nCheck your connection and try again. " +
+                    "If you just installed or updated the app, reconnect once so the latest version can load.");
+            message.setTextColor(fg);
+            message.setTextSize(16);
+            layout.addView(message);
+
+            Button retry = new Button(this);
+            retry.setText("Retry");
+            retry.setOnClickListener(v -> reloadLive());
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            params.topMargin = pad;
+            retry.setLayoutParams(params);
+            layout.addView(retry);
+
+            ViewGroup decor = (ViewGroup) getWindow().getDecorView();
+            decor.addView(layout, new ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            loadErrorOverlay = layout;
+        });
+    }
+
+    private void hideLoadErrorOverlay() {
+        if (loadErrorOverlay != null) {
+            ViewGroup parent = (ViewGroup) loadErrorOverlay.getParent();
+            if (parent != null) parent.removeView(loadErrorOverlay);
+            loadErrorOverlay = null;
+        }
     }
     
     /**
@@ -321,6 +562,29 @@ public class MainActivity extends BridgeActivity {
             } catch (java.io.IOException e) {
                 Log.e(TAG, "Failed to prepare backup file", e);
                 Toast.makeText(this, "Could not prepare backup file", Toast.LENGTH_LONG).show();
+            }
+        });
+    }
+
+    /** Save widget data from WebView to SharedPreferences for the home-screen widget. */
+    @JavascriptInterface
+    public void saveWidgetData(String json) {
+        if (json == null) return;
+        runOnUiThread(() -> {
+            try {
+                getSharedPreferences("evolve_widget", MODE_PRIVATE)
+                    .edit()
+                    .putString("widget_data", json)
+                    .apply();
+                // Trigger widget update by calling onUpdate directly
+                android.content.ComponentName provider = new android.content.ComponentName(
+                    this, "com.harpreetsingh29.habittracker.widget.AdjutantWidgetProvider");
+                int[] appWidgetIds = android.appwidget.AppWidgetManager.getInstance(this)
+                    .getAppWidgetIds(provider);
+                new com.harpreetsingh29.habittracker.widget.AdjutantWidgetProvider()
+                    .onUpdate(this, android.appwidget.AppWidgetManager.getInstance(this), appWidgetIds);
+            } catch (Exception e) {
+                Log.e(TAG, "Failed to save widget data", e);
             }
         });
     }

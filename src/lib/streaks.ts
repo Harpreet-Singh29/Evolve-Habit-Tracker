@@ -6,6 +6,20 @@ import { addDays, getTodayLocal, isoWeekKey, startOfWeek, weekdayOf } from './da
  * All comparisons use local YYYY-MM-DD strings.
  */
 
+/**
+ * Adjutant restriction eligibility on a date: like isScheduledOn, except a
+ * timesPerWeek habit is eligible ONLY on its selected days. With no days
+ * selected it is never eligible (the weekly target is not a daily duty).
+ * Unlike isScheduledOn, this must not reuse the "due every day" display
+ * semantics — the restriction engine would punish intentional rest days.
+ */
+export function isAdjutantEligibleOn(habit: Habit, date: string): boolean {
+  const s: Schedule = habit.schedule;
+  if (s.type === 'daily') return true;
+  if (s.type === 'weekdays') return s.days.includes(weekdayOf(date));
+  return Array.isArray(s.days) && s.days.length > 0 && s.days.includes(weekdayOf(date));
+}
+
 /** Is this habit expected on the given local date? */
 export function isScheduledOn(habit: Habit, date: string): boolean {
   const s: Schedule = habit.schedule;

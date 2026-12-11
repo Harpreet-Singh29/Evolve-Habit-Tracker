@@ -28,8 +28,16 @@ jobs:
       - name: Unit tests
         run: npm test
 
+      - name: Version sync (package.json vs gradle versionName)
+        run: npm run check:version
+
       - name: Web build (also validates the PWA service worker)
         run: npm run build
+
+      - name: Hybrid bundle (cap sync + verify offline fallback assets)
+        run: |
+          npx cap sync android
+          npm run cap:verify
 
       - name: Verify no secrets or signing material are committed
         # The repo is PUBLIC. The root .gitignore is the first line of defence;

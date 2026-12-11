@@ -1,10 +1,10 @@
 import type { ReactNode } from 'react';
-import { Icon } from './ui';
+import { Icon, type IconName } from './ui';
 import { isNative } from '../lib/platform';
 
 export type Tab = 'today' | 'habits' | 'tasks' | 'stats' | 'settings';
 
-const TABS: { id: Tab; label: string; icon: string }[] = [
+const TABS: { id: Tab; label: string; icon: IconName }[] = [
   { id: 'today', label: 'Today', icon: 'today' },
   { id: 'habits', label: 'Habits', icon: 'habits' },
   { id: 'tasks', label: 'Tasks', icon: 'tasks' },

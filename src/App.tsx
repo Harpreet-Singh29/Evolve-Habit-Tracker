@@ -7,6 +7,9 @@ import { TaskForm, type TaskDraft } from './features/habits/TaskForm';
 import { TodayView } from './features/habits/TodayView';
 import { HabitsView } from './features/habits/HabitsView';
 import { TasksView } from './features/habits/TasksView';
+import { runCatchUpEvaluation, startDailyEvaluationTimer } from './lib/evaluation';
+import { scheduleDailyEvaluationNotification, scheduleUndoneNotification } from './lib/notifications';
+import { ensureReminderPermission, syncHabitReminders, syncHabitRemindersSoon } from './lib/reminders';
 
 // Code-split non-critical views to reduce initial bundle size
 const StatsView = lazy(() => import('./features/stats/StatsView').then(m => ({ default: m.StatsView })));
@@ -31,6 +34,11 @@ declare global {
       checkForUpdates: (callbackId: string) => void;
       openInBrowser: (url: string) => void;
       updateIconState: (state: string) => void;
+      saveWidgetData: (json: string) => void;
+      // Hybrid offline fallback (see HybridFallbackClient.java)
+      getLoadMode: () => string;
+      getBundleVersion: () => string;
+      reloadLive: () => void;
     };
     EvolveNative?: {
       requestIconUpdate: () => void;
@@ -57,6 +65,9 @@ const TAB_KEYS: Record<string, Tab> = {
 function initialTab(): Tab {
   const params = new URLSearchParams(window.location.search);
   if (params.has('new')) return 'habits';
+  // Deep links (e.g. home-screen widget ?tab=stats) win over the saved tab.
+  const tabParam = params.get('tab');
+  if (tabParam === 'today' || tabParam === 'habits' || tabParam === 'tasks' || tabParam === 'stats' || tabParam === 'settings') return tabParam;
   const saved = window.localStorage.getItem('evolve-tab');
   if (saved === 'today' || saved === 'habits' || saved === 'tasks' || saved === 'stats' || saved === 'settings') return saved;
   return 'today';
@@ -121,29 +132,48 @@ export default function App() {
     }
   }, []);
 
+  // Push widget data to native Android
+  const pushWidgetData = useCallback(() => {
+    if (!isAndroidWebView() || !window.Android?.saveWidgetData) return;
+    const { getUndoneCount, getOutstandingAdjutantRestrictionCount } = useStore.getState();
+    const undoneCount = getUndoneCount();
+    const outstandingCount = getOutstandingAdjutantRestrictionCount();
+    const privileges = useStore.getState().privileges;
+    const json = JSON.stringify({ undoneCount, outstandingCount, privilegeCount: privileges });
+    window.Android.saveWidgetData(json);
+  }, []);
+
   // Initialize native bridge and update icon on store changes
   useEffect(() => {
     if (!isAndroidWebView()) return;
-    
+
     // Update ref and expose for native-to-web calls
     computeAndUpdateIconRef.current = computeAndUpdateIcon;
     window.EvolveNative = {
       requestIconUpdate: () => computeAndUpdateIconRef.current(),
     };
-    
+
     // Initial computation
     computeAndUpdateIcon();
-    
-    // Subscribe to store changes
-    const unsubscribe = useStore.subscribe((state) => {
-      // Only recompute on relevant changes
-      if (state.habits || state.entries || state.tasks) {
+    pushWidgetData();
+
+    // Subscribe to store changes; only recompute when a slice the
+    // icon/widget depend on actually changed (prev-state compare).
+    const unsubscribe = useStore.subscribe((state, prev) => {
+      const relevantChanged =
+        state.habits !== prev.habits ||
+        state.entries !== prev.entries ||
+        state.tasks !== prev.tasks ||
+        state.outstandingAdjutantRestrictions !== prev.outstandingAdjutantRestrictions ||
+        state.privileges !== prev.privileges;
+      if (relevantChanged) {
         computeAndUpdateIcon();
+        pushWidgetData();
       }
     });
-    
+
     return unsubscribe;
-  }, [computeAndUpdateIcon]);
+  }, [computeAndUpdateIcon, pushWidgetData]);
 
   // Update icon on app resume / visibility change (date may have changed)
   useEffect(() => {
@@ -232,6 +262,13 @@ export default function App() {
   const saveHabit = (draft: HabitDraft) => {
     if (editingHabit) updateHabit(editingHabit.id, draft);
     else addHabit(draft);
+    // Ask for notification permission in the context of the user setting a
+    // reminder (previously requested blanket at launch in main.tsx).
+    if (draft.reminder) {
+      void ensureReminderPermission().then((granted) => {
+        if (granted) void scheduleDailyEvaluationNotification();
+      });
+    }
     closeHabitForm();
     // Clear the ?new=1 query so a refresh doesn't reopen the form.
     if (window.location.search) window.history.replaceState({}, '', window.location.pathname);
@@ -242,6 +279,65 @@ export default function App() {
     else addTask({ title: draft.title, dueDate: draft.dueDate, dueTime: draft.dueTime, done: false });
     closeTaskForm();
   };
+
+  // Run catch-up evaluation on app mount and on resume/visibility change,
+  // plus an in-app timer that fires shortly after each 23:00 cutoff.
+  useEffect(() => {
+    // Initial evaluation
+    runCatchUpEvaluation();
+    const stopDailyTimer = startDailyEvaluationTimer();
+    
+    // Check for undone items after evaluation and notify
+    const checkAndNotify = () => {
+      const undoneCount = useStore.getState().getUndoneCount();
+      if (undoneCount > 0) {
+        void scheduleUndoneNotification(undoneCount);
+      }
+    };
+    
+    // Evaluation is synchronous; the short delay just lets state settle.
+    const pendingTimeouts = new Set<number>();
+    const scheduleCheck = () => {
+      const id = window.setTimeout(() => {
+        pendingTimeouts.delete(id);
+        checkAndNotify();
+      }, 100);
+      pendingTimeouts.add(id);
+    };
+    scheduleCheck();
+
+    const onResume = () => {
+      runCatchUpEvaluation();
+      scheduleCheck();
+    };
+
+    document.addEventListener('visibilitychange', onResume);
+    window.addEventListener('focus', onResume);
+
+    return () => {
+      stopDailyTimer();
+      for (const id of pendingTimeouts) window.clearTimeout(id);
+      pendingTimeouts.clear();
+      document.removeEventListener('visibilitychange', onResume);
+      window.removeEventListener('focus', onResume);
+    };
+  }, []);
+
+  // Keep per-habit reminder notifications reconciled with habits/entries:
+  // initial sync (also reschedules after reboot/next-day), then debounced
+  // re-sync whenever habits or check-ins change.
+  useEffect(() => {
+    void syncHabitReminders();
+    // Idempotent: (re)schedules the daily 23:00 evaluation notification
+    // whenever permission is already granted; never prompts here.
+    void scheduleDailyEvaluationNotification();
+    const unsubscribe = useStore.subscribe((state, prev) => {
+      if (state.habits !== prev.habits || state.entries !== prev.entries) {
+        syncHabitRemindersSoon();
+      }
+    });
+    return unsubscribe;
+  }, []);
 
   return (
     <>

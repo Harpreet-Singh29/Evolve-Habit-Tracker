@@ -1,7 +1,13 @@
-<?xml version='1.0' encoding='utf-8'?>
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Evolve</string>
     <string name="title_activity_main">Evolve</string>
     <string name="package_name">com.harpreetsingh29.habittracker</string>
     <string name="custom_url_scheme">com.harpreetsingh29.habittracker</string>
+
+    <!-- Widget strings -->
+    <string name="widget_undone_label">Undone Today</string>
+    <string name="widget_adjutant_label">Outstanding Adjutant</string>
+    <string name="widget_privilege_label">Privileges</string>
+    <string name="widget_description">Shows today\'s undone habits/tasks and outstanding Adjutant restriction count</string>
 </resources>

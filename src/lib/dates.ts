@@ -73,6 +73,22 @@ export function monthLabel(key: string): string {
   return fromDateKey(key).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
 }
 
+/** Adjutant evaluation cutoff for a date key: 23:00 local that day. */
+export function evaluationCutoffForDate(key: string): Date {
+  const d = fromDateKey(key);
+  d.setHours(23, 0, 0, 0);
+  return d;
+}
+
+/**
+ * Latest date key whose 23:00 evaluation cutoff has passed at `now`:
+ * today at/after 23:00, otherwise yesterday.
+ */
+export function latestEvaluableDate(now: Date = new Date()): string {
+  const today = toDateKey(now);
+  return now.getTime() >= evaluationCutoffForDate(today).getTime() ? today : addDays(today, -1);
+}
+
 /** Returns the local date key used for the "week" grouping key. */
 export function isoWeekKey(key: string): string {
   return startOfWeek(key);

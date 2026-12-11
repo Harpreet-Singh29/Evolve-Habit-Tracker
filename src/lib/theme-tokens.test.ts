@@ -30,10 +30,8 @@ function block(selector: string): Tokens {
   return tokens;
 }
 
-// TEMP debug
-console.log('CSS RAW HEAD:', JSON.stringify(cssText.slice(0, 120)), 'len', cssText.length);
-
-const dark = block(':root');const light = block('html.light');
+const dark = block(':root');
+const light = block('html.light');
 const THEMES: Array<[string, Tokens]> = [['dark', dark], ['light', light]];
 
 const parse = (hex: string): [number, number, number] => {

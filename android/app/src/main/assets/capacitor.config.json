@@ -12,6 +12,11 @@
 		"webContentsDebuggingEnabled": false
 	},
 	"plugins": {
-		"Filesystem": {}
+		"Filesystem": {},
+		"LocalNotifications": {
+			"smallIcon": "ic_stat_evolve",
+			"iconColor": "#6366f1",
+			"sound": "beep.wav"
+		}
 	}
 }

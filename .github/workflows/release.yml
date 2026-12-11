@@ -1,15 +1,14 @@
 name: Release APK
 
-# The APK is a thin native shell with NO bundled web assets (server.url loads
-# the app from Vercel), but the Gradle build still needs the Capacitor native
-# libraries: android/capacitor.settings.gradle resolves :capacitor-android and
-# :capacitor-app from ../node_modules/@capacitor/*, and capacitor.build.gradle
-# applies ../capacitor-cordova-android-plugins/cordova.variables.gradle.
-# Therefore npm ci IS required here (no WEB build/copy, just node_modules).
-# Content updates reach the app automatically via the Vercel origin; a new APK
-# is only needed when the native shell, plugins, appId or capacitor.config
-# (including the LOCKED origin) changes. Any such change requires a new tagged
-# APK release so installed devices fetch the updated bundle.
+# The APK is a HYBRID native shell: server.url loads the live app from Vercel
+# (preferred, so content updates reach installed APKs on next launch), and the
+# same web bundle built from this tag is copied into the APK as the OFFLINE
+# FALLBACK (served under the locked origin by the native shell when offline).
+# The Gradle build needs the Capacitor native libraries from node_modules, and
+# cap:sync (web build + copy + verify) produces the fallback bundle — both
+# require npm ci here. A new APK is only needed when the native shell,
+# plugins, appId, capacitor.config (including the LOCKED origin) or the
+# bundled fallback snapshot changes; any such change requires a new tag.
 
 on:
   push:
@@ -39,6 +38,9 @@ jobs:
 
       - name: Install Capacitor native libraries
         run: npm ci
+
+      - name: Build web bundle + sync hybrid offline fallback into the shell
+        run: npm run cap:sync
 
       - name: Decode release keystore
         run: echo "$KEYSTORE_BASE64" | base64 -d > android/app/release.keystore
@@ -81,8 +83,10 @@ jobs:
             Install `Evolve.apk` on Android (enable "Install from unknown sources").
 
             - The app loads the latest version from
-              https://evolve-habit-tracker-two.vercel.app on every launch, so
-              day-to-day updates do NOT require reinstalling this APK.
+              https://evolve-habit-tracker-two.vercel.app on every launch when
+              online, so day-to-day updates do NOT require reinstalling this
+              APK. Offline, it opens the bundled copy from this release
+              (same on-device data either way).
             - Local-only data: no account, no sync, no analytics. Export/Import
               JSON in Settings to move data between the browser and the app.
             - Browser users: open the site above and install it as a PWA.

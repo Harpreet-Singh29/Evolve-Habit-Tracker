@@ -1,4 +1,4 @@
-import type { Backup, Entry, Habit, KickStarterSource, Task } from '../types';
+import type { Backup, Entry, Habit, KickStarterSource, Task, AdjutantTitle, OutstandingAdjutantRestriction, EvaluationEvent } from '../types';
 import { isValidDateKey } from './dates';
 import { isNative } from './platform';
 
@@ -85,8 +85,99 @@ function isKickStarterSource(v: unknown): v is KickStarterSource {
   );
 }
 
+function isAdjutantTitle(v: unknown): v is AdjutantTitle {
+  if (!v || typeof v !== 'object') return false;
+  const r = v as Record<string, unknown>;
+  return (
+    typeof r.id === 'string' &&
+    typeof r.title === 'string' &&
+    typeof r.createdAt === 'string' &&
+    isValidDateKey(r.createdAt)
+  );
+}
+
+function isOutstandingAdjutantRestriction(v: unknown): v is OutstandingAdjutantRestriction {
+  if (!v || typeof v !== 'object') return false;
+  const r = v as Record<string, unknown>;
+  const titleId = r.adjutantTitleId ?? r.restrictionTitleId;
+  return (
+    typeof r.id === 'string' &&
+    typeof r.title === 'string' &&
+    typeof r.count === 'number' &&
+    typeof r.sourceItemId === 'string' &&
+    typeof r.sourceItemType === 'string' &&
+    ['habit', 'task'].includes(r.sourceItemType) &&
+    typeof r.sourceItemName === 'string' &&
+    typeof r.assignedAt === 'string' &&
+    (titleId === undefined || typeof titleId === 'string')
+  );
+}
+
+function isEvaluationEvent(v: unknown): v is EvaluationEvent {
+  if (!v || typeof v !== 'object') return false;
+  const e = v as Record<string, unknown>;
+  return (
+    typeof e.id === 'string' &&
+    typeof e.type === 'string' &&
+    ['RESTRICTION_ASSIGNED', 'PRIVILEGE_EARNED', 'PRIVILEGE_USED', 'ATONEMENT', 'PAUSE_TOGGLED'].includes(e.type) &&
+    typeof e.date === 'string' &&
+    isValidDateKey(e.date) &&
+    (e.restrictionId === undefined || typeof e.restrictionId === 'string') &&
+    (e.adjutantRestrictionId === undefined || typeof e.adjutantRestrictionId === 'string') &&
+    (e.restrictionTitle === undefined || typeof e.restrictionTitle === 'string') &&
+    (e.adjutantTitle === undefined || typeof e.adjutantTitle === 'string') &&
+    (e.count === undefined || typeof e.count === 'number') &&
+    (e.sourceItemId === undefined || typeof e.sourceItemId === 'string') &&
+    (e.sourceItemType === undefined || typeof e.sourceItemType === 'string') &&
+    (e.sourceItemName === undefined || typeof e.sourceItemName === 'string') &&
+    (e.privilegeCountAfter === undefined || typeof e.privilegeCountAfter === 'number') &&
+    (e.pauseEnabled === undefined || typeof e.pauseEnabled === 'boolean') &&
+    typeof e.timestamp === 'string'
+  );
+}
+
+/**
+ * Serialization aliases: internal code uses Adjutant names, persisted data
+ * (store blob + backup v2) keeps legacy "restriction*" keys. These helpers
+ * are the single translation point in both directions. Newer fields with no
+ * legacy counterpart (adjutantTitleId inside outstanding items is written
+ * as restrictionTitleId; pauseEnabled/taskRestrictionCounts pass through
+ * as extra properties older builds ignore).
+ */
+export type LegacyOutstanding = OutstandingAdjutantRestriction & { restrictionTitleId?: string };
+export type LegacyEvent = EvaluationEvent & { restrictionId?: string; restrictionTitle?: string };
+
+export function toLegacyOutstanding(o: OutstandingAdjutantRestriction): LegacyOutstanding {
+  const { adjutantTitleId, ...rest } = o;
+  return adjutantTitleId ? { ...rest, restrictionTitleId: adjutantTitleId } : rest;
+}
+
+export function fromLegacyOutstanding(o: LegacyOutstanding): OutstandingAdjutantRestriction {
+  const { restrictionTitleId, ...rest } = o;
+  const adjutantTitleId = rest.adjutantTitleId ?? restrictionTitleId;
+  return adjutantTitleId ? { ...rest, adjutantTitleId } : rest;
+}
+
+export function toLegacyEvent(e: EvaluationEvent): LegacyEvent {
+  const { adjutantRestrictionId, adjutantTitle, ...rest } = e;
+  const out: LegacyEvent = { ...rest };
+  if (adjutantRestrictionId !== undefined) out.restrictionId = adjutantRestrictionId;
+  if (adjutantTitle !== undefined) out.restrictionTitle = adjutantTitle;
+  return out;
+}
+
+export function fromLegacyEvent(e: LegacyEvent): EvaluationEvent {
+  const { restrictionId, restrictionTitle, ...rest } = e;
+  const out: EvaluationEvent = { ...rest };
+  const adjutantRestrictionId = rest.adjutantRestrictionId ?? restrictionId;
+  const adjutantTitle = rest.adjutantTitle ?? restrictionTitle;
+  if (adjutantRestrictionId !== undefined) out.adjutantRestrictionId = adjutantRestrictionId;
+  if (adjutantTitle !== undefined) out.adjutantTitle = adjutantTitle;
+  return out;
+}
+
 /** Throws a readable error instead of corrupting the store on bad input. */
-export function parseBackup(text: string): { habits: Habit[]; entries: Entry[]; tasks: Task[]; kickStarters?: KickStarterSource[] } {
+export function parseBackup(text: string): { habits: Habit[]; entries: Entry[]; tasks: Task[]; kickStarters?: KickStarterSource[]; adjutantTitles?: AdjutantTitle[]; outstandingAdjutantRestrictions?: OutstandingAdjutantRestriction[]; privileges?: number; evaluatedDates?: string[]; events?: EvaluationEvent[]; pauseAdjutant?: boolean; lastEvaluatedDate?: string | null; taskRestrictionCounts?: Record<string, number> } {
   let raw: unknown;
   try {
     raw = JSON.parse(text);
@@ -96,7 +187,7 @@ export function parseBackup(text: string): { habits: Habit[]; entries: Entry[]; 
   if (!raw || typeof raw !== 'object') throw new Error('Unexpected file format.');
   const b = raw as Record<string, unknown>;
   if (b.app !== 'evolve') throw new Error('This is not an Evolve backup file.');
-  if (b.version !== 1) throw new Error(`Unsupported backup version: ${String(b.version)}.`);
+  if (b.version !== 1 && b.version !== 2) throw new Error(`Unsupported backup version: ${String(b.version)}.`);
   if (!Array.isArray(b.habits) || !Array.isArray(b.entries) || !Array.isArray(b.tasks)) {
     throw new Error('Backup is missing habits, entries, or tasks.');
   }
@@ -112,18 +203,76 @@ export function parseBackup(text: string): { habits: Habit[]; entries: Entry[]; 
   if (Array.isArray(b.kickStarters) && b.kickStarters.every(isKickStarterSource)) {
     kickStarters = b.kickStarters as KickStarterSource[];
   }
-  return { habits, entries: b.entries as Entry[], tasks: b.tasks as Task[], kickStarters };
+  
+  // v2 fields (optional for v1 backups). File keys are legacy ("restriction*");
+  // returned names are the internal Adjutant ones (serialization alias).
+  let adjutantTitles: AdjutantTitle[] | undefined;
+  if (Array.isArray(b.restrictionTitles) && b.restrictionTitles.every(isAdjutantTitle)) {
+    adjutantTitles = b.restrictionTitles as AdjutantTitle[];
+  }
+
+  let outstandingAdjutantRestrictions: OutstandingAdjutantRestriction[] | undefined;
+  if (Array.isArray(b.outstandingRestrictions) && b.outstandingRestrictions.every(isOutstandingAdjutantRestriction)) {
+    outstandingAdjutantRestrictions = (b.outstandingRestrictions as LegacyOutstanding[]).map(fromLegacyOutstanding);
+  }
+  
+  let privileges: number | undefined;
+  if (typeof b.privileges === 'number' && b.privileges >= 0) {
+    privileges = b.privileges;
+  }
+  
+  let evaluatedDates: string[] | undefined;
+  if (Array.isArray(b.evaluatedDates) && b.evaluatedDates.every((d) => typeof d === 'string' && isValidDateKey(d))) {
+    evaluatedDates = b.evaluatedDates as string[];
+  }
+  
+  let events: EvaluationEvent[] | undefined;
+  if (Array.isArray(b.events) && b.events.every(isEvaluationEvent)) {
+    events = (b.events as LegacyEvent[]).map(fromLegacyEvent);
+  }
+
+  let pauseAdjutant: boolean | undefined;
+  if (typeof b.pauseRestrictions === 'boolean') {
+    pauseAdjutant = b.pauseRestrictions;
+  }
+
+  let taskRestrictionCounts: Record<string, number> | undefined;
+  if (b.taskRestrictionCounts && typeof b.taskRestrictionCounts === 'object' && !Array.isArray(b.taskRestrictionCounts)) {
+    const rawCounts = b.taskRestrictionCounts as Record<string, unknown>;
+    const parsed: Record<string, number> = {};
+    let valid = true;
+    for (const [k, v] of Object.entries(rawCounts)) {
+      if (typeof v !== 'number' || !Number.isInteger(v) || v < 0) { valid = false; break; }
+      parsed[k] = v;
+    }
+    if (valid) taskRestrictionCounts = parsed;
+  }
+  
+  let lastEvaluatedDate: string | null | undefined;
+  if (b.lastEvaluatedDate === null || (typeof b.lastEvaluatedDate === 'string' && isValidDateKey(b.lastEvaluatedDate))) {
+    lastEvaluatedDate = b.lastEvaluatedDate as string | null;
+  }
+  
+  return { habits, entries: b.entries as Entry[], tasks: b.tasks as Task[], kickStarters, adjutantTitles, outstandingAdjutantRestrictions, privileges, evaluatedDates, events, pauseAdjutant, lastEvaluatedDate, taskRestrictionCounts };
 }
 
-export function createBackup(habits: Habit[], entries: Entry[], tasks: Task[] = [], kickStarters: KickStarterSource[] = []): Backup {
+export function createBackup(habits: Habit[], entries: Entry[], tasks: Task[] = [], kickStarters: KickStarterSource[] = [], adjutantTitles: AdjutantTitle[] = [], outstandingAdjutantRestrictions: OutstandingAdjutantRestriction[] = [], privileges: number = 0, evaluatedDates: string[] = [], events: EvaluationEvent[] = [], pauseAdjutant: boolean = false, lastEvaluatedDate: string | null = null, taskRestrictionCounts: Record<string, number> = {}): Backup {
   return {
     app: 'evolve',
-    version: 1,
+    version: 2,
     exportedAt: new Date().toISOString(),
     habits,
     entries,
     tasks,
     kickStarters,
+    restrictionTitles: adjutantTitles,
+    outstandingRestrictions: outstandingAdjutantRestrictions.map(toLegacyOutstanding),
+    privileges,
+    evaluatedDates,
+    events: events.map(toLegacyEvent),
+    pauseRestrictions: pauseAdjutant,
+    lastEvaluatedDate,
+    taskRestrictionCounts,
   };
 }
 

@@ -126,7 +126,7 @@ export function KickStarterSettings() {
               <div className="flex flex-wrap gap-2">
                 {source.media.map((media) => (
                   <span key={media.id} className="tap px-2 py-1 text-xs rounded" style={{ background: 'var(--control)' }}>
-                    <Icon name={media.type === 'text' ? 'flame' : media.type} className="h-3 w-3 inline-block mr-1" />
+                    <Icon name={media.type === 'text' ? 'flame' : media.type === 'audio' ? 'music' : media.type} className="h-3 w-3 inline-block mr-1" />
                     {media.label}
                   </span>
                 ))}

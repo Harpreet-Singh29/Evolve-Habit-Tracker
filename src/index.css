@@ -64,9 +64,11 @@
      second stroke or a heavier border width. */
   --border-strong: #6b7280;
   --brand: #ffffff;          /* primary accent (dark mode = white) */
+  --brand-hover: #e8e8e8;    /* hover state */
   --brand-strong: #e2e2e2;   /* pressed state */
   --brand-text: #18181b;     /* text on brand buttons (dark) */
   --brand-focus: #a1a1aa;    /* focus ring (dark) */
+  --border-hover: #6b7280;   /* ghost button hover border */
 
   /* Semantic status colors (dark) — AA (4.5:1) as text on dark surfaces */
   --danger: #f87171;         /* red-400 */
@@ -105,9 +107,11 @@ html.light {
   --border: #d1d5db;
   --border-strong: #7d848f;  /* interactive edges: 3.0:1 vs card and --control */
   --brand: #1a1d21;          /* primary accent (light mode = near-black) */
+  --brand-hover: #2d3139;    /* hover state */
   --brand-strong: #374151;   /* pressed state */
   --brand-text: #ffffff;     /* text on brand buttons (light) */
   --brand-focus: #4b5563;    /* focus ring (light): 6.6:1 on page bg (was #9ca3af, 2.2:1) */
+  --border-hover: #9ca3af;   /* ghost button hover border */
 
   /* Semantic status colors (light) — AA (4.5:1) as text on light surfaces */
   --danger: #b91c1c;         /* red-700 */
@@ -197,6 +201,29 @@ body {
   .btn-primary:active:not(:disabled) {
     background: var(--brand-strong);
     box-shadow: var(--shadow-inset);
+  }
+
+  /* Subtle hover effects for mouse/pointer devices */
+  @media (hover: hover) and (pointer: fine) {
+    .btn:not(:disabled):hover,
+    .btn-ghost:not(:disabled):hover {
+      background: var(--control-hover);
+      box-shadow: var(--shadow-sm);
+    }
+    .btn-primary:not(:disabled):hover {
+      background: var(--brand-hover);
+      box-shadow: var(--shadow-sm);
+    }
+    .btn-ghost:not(:disabled):hover {
+      background: var(--control-hover);
+      border-color: var(--border-hover);
+    }
+    /* Card hover for clickable cards (like stat cards) */
+    .card.tap.cursor-pointer:hover {
+      background: var(--surface-2);
+      box-shadow: var(--shadow-md);
+      transform: translateY(-1px);
+    }
   }
   .card {
     @apply p-4;

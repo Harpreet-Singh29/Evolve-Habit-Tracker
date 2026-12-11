@@ -1,7 +1,7 @@
 {
   "name": "evolve-habit-tracker",
   "private": true,
-  "version": "0.3.1",
+  "version": "0.4.0",
   "type": "module",
   "description": "Evolve — a local-first habit tracker for the browser and Android",
   "scripts": {
@@ -14,13 +14,15 @@
     "test:watch": "vitest",
     "icons": "node scripts/gen-icons.mjs",
     "icons:android": "node scripts/sync-android-icons.mjs",
-    "cap:clean": "node scripts/clean-cap-assets.mjs",
-    "cap:sync": "npm run build && npx cap sync android && npm run cap:clean",
+    "check:version": "node scripts/check-version.mjs",
+    "cap:verify": "node scripts/verify-hybrid-bundle.mjs",
+    "cap:sync": "npm run build && npx cap sync android && npm run cap:verify",
     "cap:add": "npx cap add android",
     "cap:open": "npx cap open android"
   },
   "dependencies": {
     "@capacitor/filesystem": "^8.1.6",
+    "@capacitor/local-notifications": "^8.3.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "zustand": "5.1.0"
@@ -33,12 +35,14 @@
     "@capacitor/core": "8.6.2",
     "@eslint/js": "10.0.1",
     "@tailwindcss/postcss": "4.3.5",
+    "@testing-library/react": "^16.3.3",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.0",
     "eslint": "10.15.0",
     "eslint-plugin-react-hooks": "7.1.1",
     "globals": "16.5.0",
+    "jsdom": "^31.2.0",
     "tailwindcss": "4.3.5",
     "typescript": "5.9.3",
     "typescript-eslint": "8.73.0",
