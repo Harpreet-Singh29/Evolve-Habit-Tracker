@@ -81,6 +81,11 @@ public class MainActivity extends BridgeActivity {
     private static final String PACKAGE_NAME = "com.harpreetsingh29.habittracker";
     private static final String ALIAS_DEFAULT = PACKAGE_NAME + ".launcher.DefaultIcon";
     private static final String ALIAS_ATTENTION = PACKAGE_NAME + ".launcher.AttentionIcon";
+    private static final String PREF_ICON_STATE = "pendingIconState";
+    // Desired icon state recorded from JS; applied in onPause (see
+    // updateIconState) so flipping the launcher alias never kills the
+    // foreground task that was launched through the old alias.
+    private volatile IconState pendingIconState = null;
     
     // Icon states: DEFAULT (normal/complete) and ATTENTION (incomplete due today)
     private enum IconState { DEFAULT, ATTENTION }
@@ -667,6 +672,34 @@ public class MainActivity extends BridgeActivity {
         // Update icon when app comes to foreground
         updateIconFromWebView();
     }
+
+    @Override
+    public void onPause() {
+        super.onPause();
+        // Apply any icon-state flip recorded from JS while foreground.
+        // Disabling the alias this task was launched through while it is
+        // in the foreground makes Android finish/remove the task (the app
+        // "closes" to the launcher); deferring to onPause avoids that.
+        applyPendingIconState();
+    }
+
+    private void applyPendingIconState() {
+        IconState pending = pendingIconState;
+        if (pending == null) {
+            String saved = getSharedPreferences("evolve", MODE_PRIVATE)
+                    .getString(PREF_ICON_STATE, null);
+            if (saved != null) {
+                try {
+                    pending = IconState.valueOf(saved);
+                } catch (IllegalArgumentException ignored) {
+                    pending = null;
+                }
+            }
+        }
+        if (pending != null) {
+            setEnabledAlias(pending);
+        }
+    }
     
     @Override
     public void onNewIntent(android.content.Intent intent) {
@@ -682,9 +715,19 @@ public class MainActivity extends BridgeActivity {
     @JavascriptInterface
     public void updateIconState(String stateString) {
         Log.d(TAG, "updateIconState called from JS: " + stateString);
+        if (stateString == null) {
+            Log.e(TAG, "Invalid icon state: null");
+            return;
+        }
         try {
-            IconState state = IconState.valueOf(stateString.toUpperCase());
-            setEnabledAlias(state);
+            IconState state = IconState.valueOf(stateString.trim().toUpperCase(Locale.ROOT));
+            // Record only — the alias swap is applied in onPause so the
+            // foreground task launched through the old alias is not killed.
+            pendingIconState = state;
+            getSharedPreferences("evolve", MODE_PRIVATE)
+                    .edit()
+                    .putString(PREF_ICON_STATE, state.name())
+                    .apply();
         } catch (IllegalArgumentException e) {
             Log.e(TAG, "Invalid icon state: " + stateString);
         }
@@ -731,21 +774,22 @@ public class MainActivity extends BridgeActivity {
             return;
         }
         
-        // Apply changes atomically on API 33+, fallback otherwise
+        // Enable the new alias BEFORE disabling the old one so there is
+        // never a moment with no enabled launcher entry. Atomic on API 33+.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) { // API 33
             List<PackageManager.ComponentEnabledSetting> changes = new ArrayList<>(2);
             changes.add(new PackageManager.ComponentEnabledSetting(
-                otherAlias, PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP));
-            changes.add(new PackageManager.ComponentEnabledSetting(
                 targetAlias, PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP));
+            changes.add(new PackageManager.ComponentEnabledSetting(
+                otherAlias, PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP));
             pm.setComponentEnabledSettings(changes);
         } else {
             // Fallback: sequential with DONT_KILL_APP (non-atomic but safe)
-            pm.setComponentEnabledSetting(otherAlias, 
-                PackageManager.COMPONENT_ENABLED_STATE_DISABLED, 
+            pm.setComponentEnabledSetting(targetAlias,
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
                 PackageManager.DONT_KILL_APP);
-            pm.setComponentEnabledSetting(targetAlias, 
-                PackageManager.COMPONENT_ENABLED_STATE_ENABLED, 
+            pm.setComponentEnabledSetting(otherAlias,
+                PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
                 PackageManager.DONT_KILL_APP);
         }
         
