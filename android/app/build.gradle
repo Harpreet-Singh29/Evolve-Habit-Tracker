@@ -1,5 +1,15 @@
 apply plugin: 'com.android.application'
-apply plugin: 'kotlin-android'
+// AGP 9 bundles Kotlin support natively — no separate kotlin-android plugin.
+
+// Explicit version declarations (Gradle 9.6+ deprecates implicit lookup of
+// root-project ext properties from subprojects).
+def androidxAppCompatVersion = rootProject.ext.androidxAppCompatVersion
+def androidxCoordinatorLayoutVersion = rootProject.ext.androidxCoordinatorLayoutVersion
+def coreSplashScreenVersion = rootProject.ext.coreSplashScreenVersion
+def androidxWebkitVersion = rootProject.ext.androidxWebkitVersion
+def junitVersion = rootProject.ext.junitVersion
+def androidxJunitVersion = rootProject.ext.androidxJunitVersion
+def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
 
 // Release signing is driven entirely by environment variables supplied by
 // GitHub Actions secrets. NOTHING is committed to the repo (public repo, see
@@ -36,7 +46,7 @@ android {
     defaultConfig {
         applicationId "com.harpreetsingh29.habittracker"
         minSdk = rootProject.ext.minSdkVersion
-        targetSdk = rootProject.ext.targetSdkVersion
+        // targetSdkVersion omitted: AGP 9 infers it from compileSdkVersion (37).
         versionCode = 14
         versionName = "0.4.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
@@ -53,8 +63,8 @@ android {
 
     buildTypes {
         release {
-            minifyEnabled false
-            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            minifyEnabled true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             // Only attach our signing config when the real keystore is present.
             if (hasReleaseKeystore) {
                 signingConfig signingConfigs.release
@@ -81,12 +91,6 @@ tasks.matching { it.name in ['preReleaseBuild', 'preDebugBuild'] }.configureEach
     dependsOn tasks.named("verifyHybridBundle")
 }
 
-repositories {
-    flatDir{
-        dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'
-    }
-}
-
 dependencies {
     implementation fileTree(include: ['*.jar'], dir: 'libs')
     implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
@@ -99,7 +103,6 @@ dependencies {
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
-    implementation project(':capacitor-cordova-android-plugins')
 }
 
 apply from: 'capacitor.build.gradle'

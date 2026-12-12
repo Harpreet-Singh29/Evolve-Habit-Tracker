@@ -21,19 +21,19 @@
     "cap:open": "npx cap open android"
   },
   "dependencies": {
-    "@capacitor/filesystem": "^8.1.6",
-    "@capacitor/local-notifications": "^8.3.1",
+    "@capacitor/filesystem": "^9.0.0",
+    "@capacitor/local-notifications": "^9.0.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "zustand": "5.1.0"
   },
   "devDependencies": {
     "@babel/plugin-transform-runtime": "7.29.18",
-    "@capacitor/android": "8.6.2",
-    "@capacitor/app": "8.1.2",
+    "@capacitor/android": "^9.0.0",
+    "@capacitor/app": "^9.0.0",
     "@capacitor/assets": "4.0.0",
-    "@capacitor/cli": "8.6.2",
-    "@capacitor/core": "8.6.2",
+    "@capacitor/cli": "^9.0.0",
+    "@capacitor/core": "^9.0.0",
     "@eslint/js": "10.0.1",
     "@tailwindcss/postcss": "4.3.5",
     "@testing-library/react": "^16.3.3",
