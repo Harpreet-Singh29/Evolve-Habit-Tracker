@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef, useState, Suspense, lazy } from 'react';
-import type { Habit, Task } from './types';
+import type { Habit, KickStarterSource, Task } from './types';
 import { useStore } from './store/useStore';
 import { Layout, type Tab } from './components/Layout';
 import { HabitForm, type HabitDraft } from './features/habits/HabitForm';
@@ -7,6 +7,7 @@ import { TaskForm, type TaskDraft } from './features/habits/TaskForm';
 import { TodayView } from './features/habits/TodayView';
 import { HabitsView } from './features/habits/HabitsView';
 import { TasksView } from './features/habits/TasksView';
+import { KickStarterModal } from './components/ui';
 import { runCatchUpEvaluation, startDailyEvaluationTimer } from './lib/evaluation';
 import { scheduleDailyEvaluationNotification, scheduleUndoneNotification } from './lib/notifications';
 import { ensureReminderPermission, syncHabitReminders, syncHabitRemindersSoon } from './lib/reminders';
@@ -116,8 +117,25 @@ export default function App() {
   const openNewTask = useCallback(() => { setEditingTask(null); setTaskFormOpen(true); }, []);
   const openTasksTab = useCallback(() => { setTab('tasks'); }, [setTab]);
 
+  // Kick Starter modal lives at App level so the Evolve header button works
+  // from every tab (previously only Today had the listener/modal mounted).
+  const [kickStarterOpen, setKickStarterOpen] = useState(false);
+  const [kickStarterSource, setKickStarterSource] = useState<KickStarterSource | null>(null);
+
   const handleKickStarter = useCallback(() => {
-    window.dispatchEvent(new CustomEvent('evolve:kick-starter'));
+    if (!isAndroidWebView()) return;
+    const random = useStore.getState().getRandomKickStarter();
+    if (!random) {
+      alert('No motivation sources saved. Go to Settings → Kick Starter to add some.');
+      return;
+    }
+    setKickStarterSource(random);
+    try {
+      sessionStorage.setItem('evolve-kickstarter-session', random.id);
+    } catch {
+      // Session storage unavailable — selection just won't persist.
+    }
+    setKickStarterOpen(true);
   }, []);
 
   // Native Android bridge for dynamic icon
@@ -358,6 +376,7 @@ export default function App() {
       </Layout>
       <HabitForm open={habitFormOpen} onClose={closeHabitForm} onSave={saveHabit} initial={editingHabit} />
       <TaskForm open={taskFormOpen} onClose={closeTaskForm} onSave={saveTask} initial={editingTask} />
+      <KickStarterModal open={kickStarterOpen} onClose={() => setKickStarterOpen(false)} source={kickStarterSource} />
     </>
   );
 }

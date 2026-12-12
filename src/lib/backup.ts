@@ -61,16 +61,26 @@ function isTask(v: unknown): v is Task {
   );
 }
 
-function isKickStarterMedia(v: unknown): v is { id: string; type: 'image' | 'audio' | 'video' | 'text'; data: string; label?: string } {
+function isKickStarterMedia(v: unknown): v is KickStarterSource['media'][number] {
   if (!v || typeof v !== 'object') return false;
   const m = v as Record<string, unknown>;
-  return (
-    typeof m.id === 'string' &&
-    typeof m.type === 'string' &&
-    ['image', 'audio', 'video', 'text'].includes(m.type) &&
-    typeof m.data === 'string' &&
-    (m.label === undefined || typeof m.label === 'string')
-  );
+  if (
+    typeof m.id !== 'string' ||
+    typeof m.type !== 'string' ||
+    !['image', 'audio', 'video', 'text'].includes(m.type) ||
+    (m.label !== undefined && typeof m.label !== 'string') ||
+    (m.data !== undefined && typeof m.data !== 'string') ||
+    (m.storageKey !== undefined && typeof m.storageKey !== 'string') ||
+    (m.size !== undefined && typeof m.size !== 'number') ||
+    (m.mimeType !== undefined && typeof m.mimeType !== 'string')
+  ) {
+    return false;
+  }
+  // Text media carries its content in `data`; native media files carry a
+  // storageKey and no data (the file itself is not part of the backup).
+  return m.type === 'text'
+    ? typeof m.data === 'string'
+    : typeof m.storageKey === 'string' && m.storageKey.length > 0;
 }
 
 function isKickStarterSource(v: unknown): v is KickStarterSource {
@@ -200,56 +210,84 @@ export function parseBackup(text: string): { habits: Habit[]; entries: Entry[]; 
     throw new Error('Backup contains an entry for a missing habit.');
   }
   let kickStarters: KickStarterSource[] | undefined;
-  if (Array.isArray(b.kickStarters) && b.kickStarters.every(isKickStarterSource)) {
+  if (b.kickStarters !== undefined) {
+    if (!Array.isArray(b.kickStarters) || !b.kickStarters.every(isKickStarterSource)) {
+      throw new Error('Backup contains an invalid Kick Starter source.');
+    }
     kickStarters = b.kickStarters as KickStarterSource[];
   }
   
   // v2 fields (optional for v1 backups). File keys are legacy ("restriction*");
   // returned names are the internal Adjutant ones (serialization alias).
   let adjutantTitles: AdjutantTitle[] | undefined;
-  if (Array.isArray(b.restrictionTitles) && b.restrictionTitles.every(isAdjutantTitle)) {
+  if (b.restrictionTitles !== undefined) {
+    if (!Array.isArray(b.restrictionTitles) || !b.restrictionTitles.every(isAdjutantTitle)) {
+      throw new Error('Backup contains an invalid Adjutant title.');
+    }
     adjutantTitles = b.restrictionTitles as AdjutantTitle[];
   }
 
   let outstandingAdjutantRestrictions: OutstandingAdjutantRestriction[] | undefined;
-  if (Array.isArray(b.outstandingRestrictions) && b.outstandingRestrictions.every(isOutstandingAdjutantRestriction)) {
+  if (b.outstandingRestrictions !== undefined) {
+    if (!Array.isArray(b.outstandingRestrictions) || !b.outstandingRestrictions.every(isOutstandingAdjutantRestriction)) {
+      throw new Error('Backup contains an invalid outstanding Adjutant restriction.');
+    }
     outstandingAdjutantRestrictions = (b.outstandingRestrictions as LegacyOutstanding[]).map(fromLegacyOutstanding);
   }
   
   let privileges: number | undefined;
-  if (typeof b.privileges === 'number' && b.privileges >= 0) {
+  if (b.privileges !== undefined) {
+    if (typeof b.privileges !== 'number' || b.privileges < 0) {
+      throw new Error('Backup contains an invalid privileges value.');
+    }
     privileges = b.privileges;
   }
-  
+
   let evaluatedDates: string[] | undefined;
-  if (Array.isArray(b.evaluatedDates) && b.evaluatedDates.every((d) => typeof d === 'string' && isValidDateKey(d))) {
+  if (b.evaluatedDates !== undefined) {
+    if (!Array.isArray(b.evaluatedDates) || !b.evaluatedDates.every((d) => typeof d === 'string' && isValidDateKey(d))) {
+      throw new Error('Backup contains invalid evaluated dates.');
+    }
     evaluatedDates = b.evaluatedDates as string[];
   }
-  
+
   let events: EvaluationEvent[] | undefined;
-  if (Array.isArray(b.events) && b.events.every(isEvaluationEvent)) {
+  if (b.events !== undefined) {
+    if (!Array.isArray(b.events) || !b.events.every(isEvaluationEvent)) {
+      throw new Error('Backup contains an invalid Adjutant event.');
+    }
     events = (b.events as LegacyEvent[]).map(fromLegacyEvent);
   }
 
   let pauseAdjutant: boolean | undefined;
-  if (typeof b.pauseRestrictions === 'boolean') {
+  if (b.pauseRestrictions !== undefined) {
+    if (typeof b.pauseRestrictions !== 'boolean') {
+      throw new Error('Backup contains an invalid pause flag.');
+    }
     pauseAdjutant = b.pauseRestrictions;
   }
 
   let taskRestrictionCounts: Record<string, number> | undefined;
-  if (b.taskRestrictionCounts && typeof b.taskRestrictionCounts === 'object' && !Array.isArray(b.taskRestrictionCounts)) {
+  if (b.taskRestrictionCounts !== undefined) {
+    if (!b.taskRestrictionCounts || typeof b.taskRestrictionCounts !== 'object' || Array.isArray(b.taskRestrictionCounts)) {
+      throw new Error('Backup contains invalid task restriction counts.');
+    }
     const rawCounts = b.taskRestrictionCounts as Record<string, unknown>;
     const parsed: Record<string, number> = {};
-    let valid = true;
     for (const [k, v] of Object.entries(rawCounts)) {
-      if (typeof v !== 'number' || !Number.isInteger(v) || v < 0) { valid = false; break; }
+      if (typeof v !== 'number' || !Number.isInteger(v) || v < 0) {
+        throw new Error('Backup contains invalid task restriction counts.');
+      }
       parsed[k] = v;
     }
-    if (valid) taskRestrictionCounts = parsed;
+    taskRestrictionCounts = parsed;
   }
   
   let lastEvaluatedDate: string | null | undefined;
-  if (b.lastEvaluatedDate === null || (typeof b.lastEvaluatedDate === 'string' && isValidDateKey(b.lastEvaluatedDate))) {
+  if (b.lastEvaluatedDate !== undefined) {
+    if (!(b.lastEvaluatedDate === null || (typeof b.lastEvaluatedDate === 'string' && isValidDateKey(b.lastEvaluatedDate)))) {
+      throw new Error('Backup contains an invalid last evaluated date.');
+    }
     lastEvaluatedDate = b.lastEvaluatedDate as string | null;
   }
   

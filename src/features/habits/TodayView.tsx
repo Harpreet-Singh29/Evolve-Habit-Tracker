@@ -1,11 +1,9 @@
-import { useMemo, useState, useCallback, useEffect } from 'react';
+import { useMemo } from 'react';
 import { useStore } from '../../store/useStore';
 import { formatDate, getTodayLocal } from '../../lib/dates';
 import { isScheduledOn } from '../../lib/streaks';
 import { habitFill, readableTextColor } from '../../lib/color';
-import { EmptyState, Icon, KickStarterModal } from '../../components/ui';
-import { isNative } from '../../lib/platform';
-import type { KickStarterSource } from '../../types';
+import { EmptyState, Icon } from '../../components/ui';
 
 export function TodayView({ onAdd, onAddTask }: { onAdd: () => void; onAddTask: () => void }) {
   const habits = useStore((s) => s.habits);
@@ -14,7 +12,6 @@ export function TodayView({ onAdd, onAddTask }: { onAdd: () => void; onAddTask: 
   const dayKey = useStore((s) => s.dayKey);
   const toggleEntry = useStore((s) => s.toggleEntry);
   const toggleTask = useStore((s) => s.toggleTask);
-  const getRandomKickStarter = useStore((s) => s.getRandomKickStarter);
 
   const today = dayKey || getTodayLocal();
   const active = useMemo(() => habits.filter((h) => !h.archived), [habits]);
@@ -32,46 +29,7 @@ export function TodayView({ onAdd, onAddTask }: { onAdd: () => void; onAddTask: 
     [tasks, today],
   );
 
-  // Kick Starter state
-  const [kickStarterOpen, setKickStarterOpen] = useState(false);
-  
-  // Initialize selectedSource from sessionStorage on first render
-  const [selectedSource, setSelectedSource] = useState<KickStarterSource | null>(() => {
-    if (!isNative()) return null;
-    const sessionKey = 'evolve-kickstarter-session';
-    const sourceId = sessionStorage.getItem(sessionKey);
-    if (sourceId) {
-      const sources = useStore.getState().kickStarters;
-      const saved = sources.find((s) => s.id === sourceId);
-      if (saved) return saved;
-    }
-    const random = getRandomKickStarter();
-    if (random) {
-      sessionStorage.setItem(sessionKey, random.id);
-      return random;
-    }
-    return null;
-  });
-
-  const handleKickStarter = useCallback(() => {
-    if (!isNative()) return;
-    const random = getRandomKickStarter();
-    if (!random) {
-      // Navigate to settings or show toast
-      alert('No motivation sources saved. Go to Settings → Kick Starter to add some.');
-      return;
-    }
-    setSelectedSource(random);
-    sessionStorage.setItem('evolve-kickstarter-session', random.id);
-    setKickStarterOpen(true);
-  }, [getRandomKickStarter]);
-
-  // Listen for global kick-starter event (triggered by Evolve header button)
-  useEffect(() => {
-    const onKickStarter = () => handleKickStarter();
-    window.addEventListener('evolve:kick-starter', onKickStarter);
-    return () => window.removeEventListener('evolve:kick-starter', onKickStarter);
-  }, [handleKickStarter]);
+  // Kick Starter modal is owned by App (header button works on every tab).
 
   return (
     <div className="flex flex-col gap-5">
@@ -227,7 +185,6 @@ export function TodayView({ onAdd, onAddTask }: { onAdd: () => void; onAddTask: 
           action={<button className="btn btn-primary mt-2" onClick={onAdd}><Icon name="plus" /> Add a habit</button>}
         />
       )}
-      <KickStarterModal open={kickStarterOpen} onClose={() => setKickStarterOpen(false)} source={selectedSource} />
     </div>
   );
 }

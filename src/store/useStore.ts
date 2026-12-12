@@ -154,6 +154,65 @@ const toLegacyPersisted = (s: StoreState): LegacyPersistedState => ({
   taskRestrictionCounts: s.adjutantTaskRestrictionCounts,
 });
 
+/**
+ * Resilient storage: keeps a rotating `<name>.bak` copy of the previous
+ * good blob. If the primary blob is corrupt JSON, getItem falls back to
+ * the backup instead of zustand resetting to empty defaults (which the
+ * next write would then make permanent). Write failures (quota) are
+ * logged, not thrown, so in-memory state keeps working for the session.
+ */
+export const storeStorage = {
+  getItem: (name: string): string | null => {
+    let raw: string | null;
+    try {
+      raw = localStorage.getItem(name);
+    } catch {
+      return null;
+    }
+    if (!raw) return null;
+    try {
+      JSON.parse(raw);
+      return raw;
+    } catch {
+      try {
+        const bak = localStorage.getItem(`${name}.bak`);
+        if (bak) {
+          JSON.parse(bak);
+          console.warn('[Evolve] persist data corrupt; recovered from backup copy');
+          return bak;
+        }
+      } catch {
+        // fall through to the corrupt value (zustand will log + default)
+      }
+      return raw;
+    }
+  },
+  setItem: (name: string, newValue: string): void => {
+    try {
+      const prev = localStorage.getItem(name);
+      if (prev) {
+        try {
+          JSON.parse(prev);
+          localStorage.setItem(`${name}.bak`, prev);
+        } catch {
+          // Don't overwrite a good backup with a corrupt previous value.
+        }
+      }
+      localStorage.setItem(name, newValue);
+    } catch (e) {
+      console.error('[Evolve] persist write failed (storage full?)', e);
+    }
+  },
+  removeItem: (name: string): void => {
+    try {
+      localStorage.removeItem(name);
+      localStorage.removeItem(`${name}.bak`);
+    } catch {
+      // Ignore.
+    }
+  },
+};
+
 const legacyDefaults = (p: Partial<LegacyPersistedState>): LegacyPersistedState => ({
   habits: p.habits ?? [],
   entries: p.entries ?? [],
@@ -700,7 +759,7 @@ export const useStore = create<StoreState>()(
     {
       name: 'evolve-store',
       version: STORE_PERSIST_VERSION,
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => storeStorage),
       // Persist stays v2 with legacy keys (serialization aliases above).
       // migrate() normalizes older blobs into the legacy shape; merge()
       // then translates legacy -> current Adjutant-named state. Same flow

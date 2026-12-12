@@ -51,7 +51,7 @@ export function KickStarterForm({
 
     if (!file) return;
 
-    const progressKey = crypto.randomUUID?.() ?? `${Date.now()}_${Math.random().toString(36).slice(2)}`;
+    const progressKey = crypto.randomUUID();
     pendingKeys.current.add(progressKey);
     setBusy(true);
     setUploadProgress((prev) => ({ ...prev, [progressKey]: { label: file.name, progress: 0 } }));
@@ -65,7 +65,7 @@ export function KickStarterForm({
       });
       addedStorageKeys.current.add(media.storageKey);
       const newMedia: KickStarterMedia = {
-        id: crypto.randomUUID?.() ?? 'm_' + Date.now() + '_' + Math.random().toString(36).slice(2, 9),
+        id: crypto.randomUUID(),
         type,
         storageKey: media.storageKey,
         size: media.size,
@@ -91,9 +91,9 @@ export function KickStarterForm({
     const text = prompt('Enter your motivation text:');
     if (text?.trim()) {
       const newMedia: KickStarterMedia = {
-        id: crypto.randomUUID?.() ?? 'm_' + Date.now() + '_' + Math.random().toString(36).slice(2, 9),
+        id: crypto.randomUUID(),
         type: 'text',
-        storageKey: 'text_' + Date.now(),
+        storageKey: `text_${crypto.randomUUID()}`,
         data: text.trim(),
         label: 'Text',
       };
@@ -103,7 +103,27 @@ export function KickStarterForm({
   };
 
   const removeMedia = (id: string) => {
-    setMediaItems((prev) => prev.filter((item) => item.id !== id));
+    const item = mediaItems.find((m) => m.id === id);
+    setMediaItems((prev) => prev.filter((m) => m.id !== id));
+    // Files picked during this session are discarded with the item;
+    // original files are only deleted on save (see handleSave).
+    if (item && addedStorageKeys.current.has(item.storageKey)) {
+      addedStorageKeys.current.delete(item.storageKey);
+      void deleteMedia(item.storageKey).catch(() => undefined);
+    }
+  };
+
+  const isDirty = () =>
+    addedStorageKeys.current.size > 0 ||
+    initialMedia.some((initial) => !mediaItems.some((item) => item.id === initial.id));
+
+  const handleModalClose = () => {
+    if (busy) return;
+    if (isDirty()) {
+      flash('Unsaved media — tap Cancel to discard it.', false);
+      return;
+    }
+    onClose();
   };
 
   const handleCancel = async () => {
@@ -125,17 +145,23 @@ export function KickStarterForm({
     const removedMedia = initialMedia.filter(
       (initial) => initial.type !== 'text' && initial.storageKey && !mediaItems.some((item) => item.storageKey === initial.storageKey),
     );
-    const cleanup = await Promise.allSettled(removedMedia.map((media) => deleteMedia(media.storageKey)));
-    if (cleanup.some((result) => result.status === 'rejected')) {
-      flash('Source was saved, but one or more removed files could not be cleaned up.', false);
-    }
+    // Commit metadata FIRST; only then delete files removed in this edit.
+    // (Deleting first could strand the saved source referencing gone files
+    // if the app died between cleanup and onSave.)
     onSave(mediaItems);
     addedStorageKeys.current.clear();
     setBusy(false);
+    if (removedMedia.length > 0) {
+      void Promise.allSettled(removedMedia.map((media) => deleteMedia(media.storageKey))).then((results) => {
+        if (results.some((result) => result.status === 'rejected')) {
+          console.warn('[Evolve] removed Kick Starter files could not be cleaned up');
+        }
+      });
+    }
   };
 
   return (
-    <Modal open={open} onClose={() => { if (!busy) void handleCancel(); }} title={isEditing ? 'Edit Source ' + sourceIndex : 'Add Source ' + sourceIndex}>
+    <Modal open={open} onClose={handleModalClose} title={isEditing ? 'Edit Source ' + sourceIndex : 'Add Source ' + sourceIndex}>
       <div className='flex flex-col gap-5'>
         {msg && (
           <div className='card animate-fade text-sm mb-3' style={{ borderColor: msg.ok ? 'var(--brand)' : 'var(--danger)' }}>

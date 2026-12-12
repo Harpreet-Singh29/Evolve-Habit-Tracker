@@ -285,3 +285,30 @@ describe('stacking by ID and rename behaviour', () => {
     expect(after.events[after.events.length - 1]).toMatchObject({ type: 'ATONEMENT', adjutantTitle: 'Old Name' });
   });
 });
+
+describe('persist corruption recovery', () => {
+  it('falls back to the .bak copy when the primary blob is corrupt', async () => {
+    const bakState = {
+      habits: [habit({ id: 'hb' })], entries: [], tasks: [], kickStarters: [],
+      restrictionTitles: [], outstandingRestrictions: [], privileges: 0,
+      evaluatedDates: [], events: [], pauseRestrictions: false,
+      lastEvaluatedDate: null, taskRestrictionCounts: {},
+    };
+    localStorage.setItem('evolve-store', '{corrupt');
+    localStorage.setItem('evolve-store.bak', JSON.stringify({ state: bakState, version: 2 }));
+    vi.resetModules();
+    const mod = await import('./useStore');
+    expect(mod.useStore.getState().habits.map((h) => h.id)).toEqual(['hb']);
+  });
+
+  it('rotates the previous good blob into .bak on each write', async () => {
+    const s = useStore.getState();
+    s.addHabit(habit({ id: 'ignored' })); // id is reassigned by the action; use setState below instead
+    useStore.setState({ habits: [habit({ id: 'first' })] });
+    useStore.setState({ habits: [habit({ id: 'first' }), habit({ id: 'second' })] });
+    const bak = JSON.parse(localStorage.getItem('evolve-store.bak') ?? 'null') as {
+      state: { habits: { id: string }[] };
+    };
+    expect(bak.state.habits.map((h) => h.id)).toEqual(['first']);
+  });
+});
