@@ -21,9 +21,9 @@ jobs:
   apk:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           # Capacitor 8 / AGP 8.13 require JDK 21 (upgraded from 17).
@@ -31,7 +31,7 @@ jobs:
 
       # Gradle resolves the Capacitor libraries from node_modules (see the
       # header comment). No vite/web build is needed — only the native libs.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
@@ -72,7 +72,7 @@ jobs:
         run: cp android/app/build/outputs/apk/release/*.apk Evolve.apk
 
       - name: Publish to GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           files: Evolve.apk
           name: Evolve ${{ github.ref_name }}
