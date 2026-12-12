@@ -90,13 +90,13 @@ public class HybridFallbackClient extends BridgeWebViewClient {
             if (response != null) {
                 return response;
             }
-            // Bundle miss: never fall through to the network in offline mode
-            // (it would fail anyway and can mask the real problem). Serve a
-            // clean 404, except for navigations which get the SPA index.
+            // Bundle miss: navigations get the SPA index; sub-resources
+            // delegate to Capacitor's local server (it owns any non-bundle
+            // routes like _capacitor_file_) instead of a hard 404.
             if (request.isForMainFrame()) {
                 return serveIndex();
             }
-            return notFound();
+            return super.shouldInterceptRequest(view, request);
         }
         return super.shouldInterceptRequest(view, request);
     }
@@ -104,6 +104,17 @@ public class HybridFallbackClient extends BridgeWebViewClient {
     private boolean shouldServeFromBundle(WebResourceRequest request) {
         if (request == null || request.getUrl() == null) return false;
         if (!"GET".equalsIgnoreCase(request.getMethod())) return false;
+        // Capacitor internal proxy routes (_capacitor_file_ etc.) carry
+        // native files (e.g. Kick Starter media) at the app origin — they
+        // are NOT bundle assets and must be handled by Capacitor's local
+        // server (super). Intercepting them here caused a hard 404 for
+        // media in offline mode.
+        String path = request.getUrl().getPath();
+        if (path != null && (path.startsWith(Bridge.CAPACITOR_FILE_START)
+                || path.startsWith(Bridge.CAPACITOR_CONTENT_START)
+                || path.startsWith(Bridge.CAPACITOR_HTTP_INTERCEPTOR_START))) {
+            return false;
+        }
         // Range requests (media) are never bundle assets; let Capacitor deal.
         Map<String, String> headers = request.getRequestHeaders();
         if (headers != null && headers.containsKey("Range")) return false;
