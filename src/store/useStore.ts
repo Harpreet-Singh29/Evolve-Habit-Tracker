@@ -15,6 +15,12 @@ import {
 
 export type IconState = 'DEFAULT' | 'ATTENTION';
 
+export interface TodayWidgetProgress {
+  completedHabits: number;
+  totalHabits: number;
+  remainingHabits: number;
+}
+
 export interface StoreState {
   habits: Habit[];
   entries: Entry[];
@@ -60,6 +66,7 @@ export interface StoreState {
   atoneAdjutantRestriction: (adjutantRestrictionId: string) => void;
   togglePauseAdjutant: (enabled: boolean) => void;
   evaluateAdjutantForDate: (date: string, now?: Date) => void;
+  getTodayProgress: () => TodayWidgetProgress;
   getUndoneCount: () => number;
   getOutstandingAdjutantRestrictionCount: () => number;
 
@@ -686,21 +693,32 @@ export const useStore = create<StoreState>()(
         });
       },
 
-      getUndoneCount: () => {
+      getTodayProgress: () => {
         const { habits, entries, tasks, isHabitDueToday } = get();
         const today = getTodayLocal();
-        let count = 0;
+        let completedHabits = 0;
+        let totalHabits = 0;
         for (const habit of habits) {
           if (isHabitDueToday(habit, today)) {
+            totalHabits++;
             const isDone = entries.some(e => e.habitId === habit.id && e.date === today && e.done);
-            if (!isDone) count++;
+            if (isDone) completedHabits++;
           }
         }
         for (const task of tasks) {
-          if (task.dueDate === today && !task.done) count++;
+          if (task.dueDate === today) {
+            totalHabits++;
+            if (task.done) completedHabits++;
+          }
         }
-        return count;
+        return {
+          completedHabits,
+          totalHabits,
+          remainingHabits: totalHabits - completedHabits,
+        };
       },
+
+      getUndoneCount: () => get().getTodayProgress().remainingHabits,
 
       getOutstandingAdjutantRestrictionCount: () => {
         const { outstandingAdjutantRestrictions } = get();

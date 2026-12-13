@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useStore } from '../../store/useStore';
 import { formatDate, getTodayLocal, monthLabel } from '../../lib/dates';
 import { bestStreak, completionRate, currentStreak, heatmap } from '../../lib/streaks';
@@ -123,6 +123,14 @@ export function AdjutantPopup({ open, onClose, outstandingAdjutantRestrictions, 
   );
 }
 
+function stripAdjutantParam() {
+  const params = new URLSearchParams(window.location.search);
+  if (!params.has('adjutant')) return;
+  params.delete('adjutant');
+  const query = params.toString();
+  window.history.replaceState({}, '', `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`);
+}
+
 export function StatsView() {
   const habits = useStore((s) => s.habits);
   const entries = useStore((s) => s.entries);
@@ -133,18 +141,59 @@ export function StatsView() {
   const adjutantTitles = useStore((s) => s.adjutantTitles);
   const privileges = useStore((s) => s.privileges);
   const atoneAdjutantRestriction = useStore((s) => s.atoneAdjutantRestriction);
-  const [adjutantPopupOpen, setAdjutantPopupOpen] = useState(false);
+  // Home-screen widget chip deep link (?tab=stats&adjutant=1) opens the
+  // existing popup via its initial state; the effect below strips the
+  // one-shot parameter so remounts/rerenders don't reopen it.
+  const [adjutantPopupOpen, setAdjutantPopupOpen] = useState(
+    () => new URLSearchParams(window.location.search).get('adjutant') === '1',
+  );
+
+  useEffect(() => {
+    stripAdjutantParam();
+  }, []);
+
+  // Widget chip tap while Stats is already mounted (App.tsx dispatches this
+  // from Capacitor's appUrlOpen event; see the cold-start path above).
+  useEffect(() => {
+    const onOpenAdjutant = () => {
+      setAdjutantPopupOpen(true);
+      stripAdjutantParam();
+    };
+    window.addEventListener('evolve:open-adjutant', onOpenAdjutant);
+    return () => window.removeEventListener('evolve:open-adjutant', onOpenAdjutant);
+  }, []);
 
   const bestOverall = active.reduce((m, h) => Math.max(m, bestStreak(h, entries)), 0);
-
-  if (active.length === 0) {
-    return <EmptyState icon="stats" title="No stats yet" hint="Track a few days and your streaks will appear here." />;
-  }
 
   const handleAtone = (id: string) => {
     atoneAdjutantRestriction(id);
     // Keep popup open
   };
+
+  const adjutantPopup = (
+    <AdjutantPopup
+      open={adjutantPopupOpen}
+      onClose={() => setAdjutantPopupOpen(false)}
+      outstandingAdjutantRestrictions={outstandingAdjutantRestrictions.map(r => ({
+        id: r.id,
+        title: resolveAdjutantDisplayTitle(r, adjutantTitles),
+        count: r.count,
+        sourceItemType: r.sourceItemType,
+        sourceItemName: r.sourceItemName,
+      }))}
+      privileges={privileges}
+      onAtone={handleAtone}
+    />
+  );
+
+  if (active.length === 0) {
+    return (
+      <>
+        <EmptyState icon="stats" title="No stats yet" hint="Track a few days and your streaks will appear here." />
+        {adjutantPopup}
+      </>
+    );
+  }
 
   return (
     <div className="flex flex-col gap-5">
@@ -234,19 +283,7 @@ export function StatsView() {
         {formatDate(today, { month: 'long', year: 'numeric' })} · data stays local
       </p>
 
-      <AdjutantPopup
-        open={adjutantPopupOpen}
-        onClose={() => setAdjutantPopupOpen(false)}
-        outstandingAdjutantRestrictions={outstandingAdjutantRestrictions.map(r => ({
-          id: r.id,
-          title: resolveAdjutantDisplayTitle(r, adjutantTitles),
-          count: r.count,
-          sourceItemType: r.sourceItemType,
-          sourceItemName: r.sourceItemName,
-        }))}
-        privileges={privileges}
-        onAtone={handleAtone}
-      />
+      {adjutantPopup}
     </div>
   );
 }

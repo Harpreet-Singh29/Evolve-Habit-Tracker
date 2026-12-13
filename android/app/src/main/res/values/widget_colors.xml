@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_surface">#F5F3EF</color>
+    <color name="widget_text">#141310</color>
+    <color name="widget_text_secondary">#141310</color>
+    <color name="widget_ring_progress">#141310</color>
+    <color name="widget_ring_track">#26141310</color>
+    <color name="widget_chip_stroke">#141310</color>
+</resources>

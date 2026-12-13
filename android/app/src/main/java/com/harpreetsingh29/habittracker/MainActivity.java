@@ -585,7 +585,7 @@ public class MainActivity extends BridgeActivity {
                     .apply();
                 // Trigger widget update by calling onUpdate directly
                 android.content.ComponentName provider = new android.content.ComponentName(
-                    this, "com.harpreetsingh29.habittracker.widget.AdjutantWidgetProvider");
+                    this, com.harpreetsingh29.habittracker.widget.AdjutantWidgetProvider.class);
                 int[] appWidgetIds = android.appwidget.AppWidgetManager.getInstance(this)
                     .getAppWidgetIds(provider);
                 new com.harpreetsingh29.habittracker.widget.AdjutantWidgetProvider()
@@ -706,6 +706,29 @@ public class MainActivity extends BridgeActivity {
         super.onNewIntent(intent);
         // Handle date change or data refresh
         updateIconFromWebView();
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        int nightMode = newConfig.uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        if (nightMode == Configuration.UI_MODE_NIGHT_YES || nightMode == Configuration.UI_MODE_NIGHT_NO) {
+            // The widget ring is a bitmap rendered by the provider in the
+            // previous theme; re-render it now so it follows a system
+            // light/dark toggle immediately instead of at the next update.
+            try {
+                android.content.ComponentName provider = new android.content.ComponentName(
+                    this, com.harpreetsingh29.habittracker.widget.AdjutantWidgetProvider.class);
+                int[] appWidgetIds = android.appwidget.AppWidgetManager.getInstance(this)
+                    .getAppWidgetIds(provider);
+                if (appWidgetIds.length > 0) {
+                    new com.harpreetsingh29.habittracker.widget.AdjutantWidgetProvider()
+                        .onUpdate(this, android.appwidget.AppWidgetManager.getInstance(this), appWidgetIds);
+                }
+            } catch (Exception e) {
+                Log.e(TAG, "Failed to refresh widget on theme change", e);
+            }
+        }
     }
     
     /**

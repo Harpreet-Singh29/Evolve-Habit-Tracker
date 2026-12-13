@@ -153,11 +153,20 @@ export default function App() {
   // Push widget data to native Android
   const pushWidgetData = useCallback(() => {
     if (!isAndroidWebView() || !window.Android?.saveWidgetData) return;
-    const { getUndoneCount, getOutstandingAdjutantRestrictionCount } = useStore.getState();
-    const undoneCount = getUndoneCount();
-    const outstandingCount = getOutstandingAdjutantRestrictionCount();
+    const { getTodayProgress, getOutstandingAdjutantRestrictionCount } = useStore.getState();
+    const { completedHabits, remainingHabits, totalHabits } = getTodayProgress();
+    const restrictionsToAton = getOutstandingAdjutantRestrictionCount();
     const privileges = useStore.getState().privileges;
-    const json = JSON.stringify({ undoneCount, outstandingCount, privilegeCount: privileges });
+    const json = JSON.stringify({
+      completedHabits,
+      remainingHabits,
+      totalHabits,
+      restrictionsToAton,
+      // Legacy fields retained for rollback/one-release compatibility.
+      undoneCount: remainingHabits,
+      outstandingCount: restrictionsToAton,
+      privilegeCount: privileges,
+    });
     window.Android.saveWidgetData(json);
   }, []);
 
@@ -200,10 +209,14 @@ export default function App() {
     const onVisibilityChange = () => {
       if (!document.hidden) {
         computeAndUpdateIcon();
+        pushWidgetData();
       }
     };
-    
-    const onFocus = () => computeAndUpdateIcon();
+
+    const onFocus = () => {
+      computeAndUpdateIcon();
+      pushWidgetData();
+    };
     
     document.addEventListener('visibilitychange', onVisibilityChange);
     window.addEventListener('focus', onFocus);
@@ -212,7 +225,7 @@ export default function App() {
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('focus', onFocus);
     };
-  }, [computeAndUpdateIcon]);
+  }, [computeAndUpdateIcon, pushWidgetData]);
 
   // Theme
   // lib/color.ts computes some text colors at render time from the <html>
@@ -245,6 +258,46 @@ export default function App() {
       window.removeEventListener('evolve:go-today', onToday);
     };
   }, [closeHabitForm, closeTaskForm, setTab]);
+
+  // Home-screen widget deep links while the app is already running: Capacitor
+  // delivers them as appUrlOpen instead of reloading, so route them here.
+  // Cold starts are already handled by initialTab() + StatsView's adjutant
+  // param; when Stats isn't mounted yet, putting the URL in history lets its
+  // lazy initial state open the popup, and the event covers the mounted case.
+  useEffect(() => {
+    if (!isAndroidWebView()) return;
+    let cancelled = false;
+    let handle: { remove: () => Promise<void> } | undefined;
+    void import('@capacitor/app')
+      .then(({ App: CapacitorApp }) => CapacitorApp.addListener('appUrlOpen', ({ url }) => {
+        try {
+          const parsed = new URL(url);
+          const tabParam = parsed.searchParams.get('tab');
+          if (tabParam !== 'today' && tabParam !== 'habits' && tabParam !== 'tasks' && tabParam !== 'stats' && tabParam !== 'settings') return;
+          const openAdjutant = parsed.searchParams.get('adjutant') === '1';
+          if (openAdjutant) {
+            try {
+              window.history.replaceState({}, '', `${parsed.pathname}${parsed.search}${parsed.hash}`);
+            } catch {
+              // Keep the current URL; navigation below still applies.
+            }
+          }
+          setTab(tabParam);
+          if (openAdjutant) window.dispatchEvent(new Event('evolve:open-adjutant'));
+        } catch {
+          return;
+        }
+      }))
+      .then((h) => {
+        if (cancelled) void h.remove();
+        else handle = h;
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+      void handle?.remove();
+    };
+  }, [setTab]);
 
   // Keyboard shortcuts for desktop: 1-4 switch tabs, N adds a habit, T adds a task,
   // Esc closes the form. Ignored while typing in an input/textarea/contenteditable.

@@ -6,8 +6,14 @@
     <string name="custom_url_scheme">com.harpreetsingh29.habittracker</string>
 
     <!-- Widget strings -->
-    <string name="widget_undone_label">Undone Today</string>
-    <string name="widget_adjutant_label">Outstanding Adjutant</string>
-    <string name="widget_privilege_label">Privileges</string>
-    <string name="widget_description">Shows today\'s undone habits/tasks and outstanding Adjutant restriction count</string>
+    <string name="widget_heading">WOFL</string>
+    <string name="widget_left_label">left</string>
+    <string name="widget_atone_format">%1$d 💀 to atone</string>
+    <string name="widget_unavailable_count">—</string>
+    <string name="widget_unavailable_atone">— 💀 to atone</string>
+    <string name="widget_ring_accessibility_format">%1$d of %2$d habits completed, %3$d left</string>
+    <string name="widget_chip_accessibility_format">%1$d restrictions to atone</string>
+    <string name="widget_unavailable_accessibility">Today progress unavailable</string>
+    <string name="widget_chip_unavailable_accessibility">Restrictions unavailable</string>
+    <string name="widget_description">Shows today\'s remaining habits/tasks and restrictions to atone</string>
 </resources>

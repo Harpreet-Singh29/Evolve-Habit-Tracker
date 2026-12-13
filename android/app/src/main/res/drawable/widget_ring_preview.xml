@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Static launcher-preview semicircle only: completed/total = 5/8 (112.5 degrees).
+  The provider replaces this with a bitmap rendered from live data.
+  A vector path is used so light/dark color resources resolve in previews.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="100dp"
+    android:height="100dp"
+    android:viewportWidth="100"
+    android:viewportHeight="100">
+
+    <!-- Track: semicircle from the left point over the top to the right point. -->
+    <path
+        android:pathData="M5,50 A45,45 0 0,1 95,50"
+        android:strokeWidth="9"
+        android:strokeColor="@color/widget_ring_track"
+        android:strokeLineCap="round"
+        android:fillColor="@android:color/transparent" />
+
+    <!-- Progress: start at the left point, sweep clockwise 112.5 degrees. -->
+    <path
+        android:pathData="M5,50 A45,45 0 0,1 67.23,8.42"
+        android:strokeWidth="9"
+        android:strokeColor="@color/widget_ring_progress"
+        android:strokeLineCap="round"
+        android:fillColor="@android:color/transparent" />
+</vector>

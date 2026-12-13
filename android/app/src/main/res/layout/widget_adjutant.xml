@@ -1,112 +1,95 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  RemoteViews-safe layout: only classes allowed by the launcher's restricted
+  inflater are used. In particular, a plain android.view.View is rejected
+  with "Class not allowed to be inflated" (the original widget bug). The root
+  has an opaque themed surface (light in light mode, dark in dark mode).
+-->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:background="@drawable/widget_surface_background"
     android:orientation="vertical"
-    android:padding="12dp"
-    android:background="@drawable/widget_background"
-    android:gravity="center">
+    android:padding="12dp">
 
-    <!-- Undone Count -->
-    <LinearLayout
+    <TextView
+        android:id="@+id/widget_heading"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="start"
+        android:fontFamily="sans-serif-medium"
+        android:letterSpacing="0.18"
+        android:text="@string/widget_heading"
+        android:textColor="@color/widget_text"
+        android:textSize="11sp" />
+
+    <FrameLayout
+        android:id="@+id/widget_ring_container"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1"
-        android:orientation="vertical"
+        android:layout_marginTop="6dp"
+        android:layout_weight="1">
+
+        <ImageView
+            android:id="@+id/widget_ring_image"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:layout_gravity="center"
+            android:contentDescription="@null"
+            android:scaleType="fitCenter"
+            android:src="@drawable/widget_ring_preview" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:layout_gravity="top|center_horizontal"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
+            android:paddingTop="52dp">
+
+            <TextView
+                android:id="@+id/widget_remaining_count"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:maxLines="1"
+                android:text="3"
+                android:textColor="@color/widget_text"
+                android:textSize="42sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/widget_remaining_label"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:maxLines="1"
+                android:text="@string/widget_left_label"
+                android:textColor="@color/widget_text_secondary"
+                android:textSize="13sp" />
+        </LinearLayout>
+    </FrameLayout>
+
+    <TextView
+        android:id="@+id/widget_atone_chip"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center_horizontal"
+        android:layout_marginTop="8dp"
+        android:background="@drawable/widget_atone_chip_background"
+        android:fontFamily="sans-serif-medium"
         android:gravity="center"
-        android:layout_marginBottom="8dp">
-
-        <TextView
-            android:id="@+id/widget_undone_count"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="0"
-            android:textSize="36sp"
-            android:textStyle="bold"
-            android:textColor="@android:color/white"
-            android:fontFamily="sans-serif-medium" />
-
-        <TextView
-            android:id="@+id/widget_undone_label"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/widget_undone_label"
-            android:textSize="12sp"
-            android:textColor="#CCFFFFFF"
-            android:layout_marginTop="2dp" />
-    </LinearLayout>
-
-    <!-- Divider -->
-    <View
-        android:layout_width="match_parent"
-        android:layout_height="1dp"
-        android:background="#44FFFFFF"
-        android:layout_marginVertical="8dp" />
-
-    <!-- Outstanding Adjutant Restrictions -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:orientation="vertical"
-        android:gravity="center"
-        android:layout_marginVertical="8dp">
-
-        <TextView
-            android:id="@+id/widget_adjutant_count"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="0"
-            android:textSize="36sp"
-            android:textStyle="bold"
-            android:textColor="@android:color/white"
-            android:fontFamily="sans-serif-medium" />
-
-        <TextView
-            android:id="@+id/widget_adjutant_label"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/widget_adjutant_label"
-            android:textSize="12sp"
-            android:textColor="#CCFFFFFF"
-            android:layout_marginTop="2dp" />
-    </LinearLayout>
-
-    <!-- Divider -->
-    <View
-        android:layout_width="match_parent"
-        android:layout_height="1dp"
-        android:background="#44FFFFFF"
-        android:layout_marginVertical="8dp" />
-
-    <!-- Privileges -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:orientation="vertical"
-        android:gravity="center"
-        android:layout_marginTop="8dp">
-
-        <TextView
-            android:id="@+id/widget_privilege_count"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="0/2"
-            android:textSize="24sp"
-            android:textStyle="bold"
-            android:textColor="#64B5F6"
-            android:fontFamily="sans-serif-medium" />
-
-        <TextView
-            android:id="@+id/widget_privilege_label"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/widget_privilege_label"
-            android:textSize="12sp"
-            android:textColor="#CCFFFFFF"
-            android:layout_marginTop="2dp" />
-    </LinearLayout>
-
+        android:maxLines="1"
+        android:minHeight="32dp"
+        android:paddingStart="14dp"
+        android:paddingTop="6dp"
+        android:paddingEnd="14dp"
+        android:paddingBottom="6dp"
+        android:text="2 💀 to atone"
+        android:textColor="@color/widget_text"
+        android:textSize="12sp" />
 </LinearLayout>

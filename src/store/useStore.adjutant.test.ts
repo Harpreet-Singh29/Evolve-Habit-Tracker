@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AdjutantTitle, Entry, Habit, OutstandingAdjutantRestriction, Task } from '../types';
-import { fromDateKey } from '../lib/dates';
+import { fromDateKey, getTodayLocal } from '../lib/dates';
 
 class MemoryStorage implements Storage {
   private m = new Map<string, string>();
@@ -283,6 +283,43 @@ describe('stacking by ID and rename behaviour', () => {
     const after = useStore.getState();
     expect(after.outstandingAdjutantRestrictions).toEqual([]);
     expect(after.events[after.events.length - 1]).toMatchObject({ type: 'ATONEMENT', adjutantTitle: 'Old Name' });
+  });
+});
+
+describe('today widget progress', () => {
+  it('reports zero completed, total, and remaining when nothing is due today', () => {
+    seed({});
+
+    expect(useStore.getState().getTodayProgress()).toEqual({
+      completedHabits: 0,
+      totalHabits: 0,
+      remainingHabits: 0,
+    });
+    expect(useStore.getState().getUndoneCount()).toBe(0);
+  });
+
+  it('counts only due-today habits and tasks, matching the undone count', () => {
+    const today = getTodayLocal();
+    seed({
+      habits: [
+        habit({ id: 'done-habit' }),
+        habit({ id: 'open-habit', name: 'Read' }),
+        habit({ id: 'archived-habit', name: 'Archived', archived: true }),
+      ],
+      entries: [done('done-habit', today), done('archived-habit', today)],
+      tasks: [
+        task({ id: 'done-task', dueDate: today, done: true }),
+        task({ id: 'open-task', title: 'Pay bill', dueDate: today, done: false }),
+        task({ id: 'future-task', title: 'Later', dueDate: '2999-01-01', done: false }),
+      ],
+    });
+
+    expect(useStore.getState().getTodayProgress()).toEqual({
+      completedHabits: 2,
+      totalHabits: 4,
+      remainingHabits: 2,
+    });
+    expect(useStore.getState().getUndoneCount()).toBe(2);
   });
 });
 
