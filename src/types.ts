@@ -37,7 +37,7 @@ export interface Habit {
   icon: string; // single emoji / short glyph
   color: string; // hex
   schedule: Schedule;
-  /** "HH:mm" local time — stored now, unused until the reminders phase. */
+  /** "HH:mm" local time — per-habit reminder (see lib/reminders). */
   reminder?: string;
   createdAt: string; // YYYY-MM-DD (local)
   archived: boolean;

@@ -3,16 +3,23 @@ import { useStore } from '../store/useStore';
 import { toDateKey } from './dates';
 import { isScheduledOn } from './streaks';
 import { isNative } from './platform';
-import { requestNotificationPermission } from './notifications';
+import {
+  EVOLVE_NOTIFICATION_CHANNEL_ID,
+  ensureNotificationChannel,
+  isExactAlarmGranted,
+  requestNotificationPermission,
+} from './notifications';
 
 /**
  * Per-habit reminders (Habit.reminder, "HH:mm" local).
  *
- * Scheduling model: for every habit with a reminder time we schedule exactly
- * ONE upcoming notification — the next occurrence at which the habit is due,
- * the time is still in the future, and it isn't already checked off. After
- * it fires (or the habit is done/edited/archived), the next app sync
- * reschedules the following occurrence. Sync is driven by a store
+ * Scheduling model: for every habit with a reminder time we pre-schedule
+ * the next REMINDER_HORIZON_DAYS of due occurrences as individual one-shot
+ * notifications (one per scheduled, not-yet-done, still-future slot), each
+ * with a deterministic per-occurrence id. Reminders therefore keep firing
+ * for a month without the app being opened; any app open / store change
+ * re-syncs the horizon (rolling it forward, and cancelling occurrences
+ * that are now done/edited/archived/deleted). Sync is driven by a store
  * subscription in App.tsx, so toggles and edits take effect immediately.
  *
  * Native (Android): @capacitor/local-notifications; works fully offline and
@@ -21,8 +28,15 @@ import { requestNotificationPermission } from './notifications';
  * (no background scheduling without a push backend — accepted limitation).
  */
 
+/** How many days of occurrences are pre-scheduled per habit on native. */
+export const REMINDER_HORIZON_DAYS = 31;
+
+/** Safety cap on total pre-scheduled occurrences across all habits. */
+const MAX_OCCURRENCES = 1000;
+
 const KNOWN_IDS_KEY = 'evolve-reminder-ids';
 const GENERIC_UNDONE_NOTIFICATION_ID = 1;
+const DAILY_EVALUATION_NOTIFICATION_ID = 2;
 
 export function parseReminderTime(reminder: string | undefined): { h: number; m: number } | null {
   if (!reminder) return null;
@@ -31,15 +45,57 @@ export function parseReminderTime(reminder: string | undefined): { h: number; m:
   return { h: Number(match[1]), m: Number(match[2]) };
 }
 
-/** Stable notification id per habit (FNV-1a), kept clear of the generic undone id (1). */
-export function notificationIdForHabit(habitId: string): number {
+function fnv1a(value: string): number {
   let hash = 0x811c9dc5;
-  for (let i = 0; i < habitId.length; i++) {
-    hash ^= habitId.charCodeAt(i);
+  for (let i = 0; i < value.length; i++) {
+    hash ^= value.charCodeAt(i);
     hash = Math.imul(hash, 0x01000193);
   }
-  const unsigned = hash >>> 0;
-  return 1000 + (unsigned % 2_000_000_000);
+  return hash >>> 0;
+}
+
+/**
+ * Legacy stable notification id per habit (FNV-1a), kept clear of the
+ * fixed ids (1 = undone, 2 = daily evaluation). Still used to cancel
+ * occurrences scheduled by older versions during migration.
+ */
+export function notificationIdForHabit(habitId: string): number {
+  return 1000 + (fnv1a(habitId) % 2_000_000_000);
+}
+
+/** Stable notification id for one occurrence of one habit on one date. */
+export function notificationIdForOccurrence(habitId: string, dateKey: string): number {
+  return 1000 + (fnv1a(`${habitId}@${dateKey}`) % 2_000_000_000);
+}
+
+export interface ReminderOccurrence {
+  dateKey: string;
+  at: Date;
+}
+
+/**
+ * The next `horizonDays` reminder datetimes for a habit, skipping
+ * unscheduled days, past slots, and days already checked off.
+ */
+export function reminderOccurrences(
+  habit: Habit,
+  now: Date,
+  isDoneOn: (dateKey: string) => boolean,
+  horizonDays: number = REMINDER_HORIZON_DAYS,
+): ReminderOccurrence[] {
+  const time = parseReminderTime(habit.reminder);
+  if (!time || habit.archived) return [];
+  const out: ReminderOccurrence[] = [];
+  for (let offset = 0; offset < horizonDays; offset++) {
+    const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset);
+    const key = toDateKey(day);
+    if (!isScheduledOn(habit, key)) continue;
+    const at = new Date(day.getFullYear(), day.getMonth(), day.getDate(), time.h, time.m, 0, 0);
+    if (at.getTime() <= now.getTime()) continue;
+    if (isDoneOn(key)) continue;
+    out.push({ dateKey: key, at });
+  }
+  return out;
 }
 
 /**
@@ -52,31 +108,31 @@ export function nextReminderOccurrence(
   now: Date,
   isDoneOn: (dateKey: string) => boolean,
 ): Date | null {
-  const time = parseReminderTime(habit.reminder);
-  if (!time || habit.archived) return null;
-  for (let offset = 0; offset < 15; offset++) {
-    const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset);
-    const key = toDateKey(day);
-    if (!isScheduledOn(habit, key)) continue;
-    const at = new Date(day.getFullYear(), day.getMonth(), day.getDate(), time.h, time.m, 0, 0);
-    if (at.getTime() <= now.getTime()) continue;
-    if (isDoneOn(key)) continue;
-    return at;
-  }
-  return null;
+  return reminderOccurrences(habit, now, isDoneOn, 15)[0]?.at ?? null;
 }
 
-function readKnownIds(): string[] {
+/**
+ * Read previously issued notification ids. The current format stores raw
+ * occurrence ids (numbers); older versions stored habit id strings, which
+ * are translated through the legacy hash so their alarms get cancelled.
+ */
+function readKnownIds(): number[] {
   try {
     const raw = window.localStorage.getItem(KNOWN_IDS_KEY);
     const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+    if (!Array.isArray(parsed)) return [];
+    const ids: number[] = [];
+    for (const entry of parsed) {
+      if (typeof entry === 'number' && Number.isInteger(entry)) ids.push(entry);
+      else if (typeof entry === 'string') ids.push(notificationIdForHabit(entry));
+    }
+    return ids;
   } catch {
     return [];
   }
 }
 
-function writeKnownIds(ids: string[]): void {
+function writeKnownIds(ids: number[]): void {
   try {
     window.localStorage.setItem(KNOWN_IDS_KEY, JSON.stringify(ids));
   } catch {
@@ -84,29 +140,33 @@ function writeKnownIds(ids: string[]): void {
   }
 }
 
-function assertNotGenericId(id: number): void {
-  if (id === GENERIC_UNDONE_NOTIFICATION_ID) throw new Error('reminder id collision with generic notification');
+function assertUsableId(id: number): void {
+  if (id === GENERIC_UNDONE_NOTIFICATION_ID || id === DAILY_EVALUATION_NOTIFICATION_ID) {
+    throw new Error('reminder id collision with a fixed notification id');
+  }
 }
 
-interface DesiredReminder {
+interface DesiredOccurrence {
   habit: Habit;
+  dateKey: string;
   id: number;
   at: Date;
 }
 
-function desiredReminders(now = new Date()): DesiredReminder[] {
+function desiredOccurrences(now = new Date()): DesiredOccurrence[] {
   const { habits, entries } = useStore.getState();
   const doneOn = (habitId: string) => (dateKey: string) =>
     entries.some((e) => e.habitId === habitId && e.date === dateKey && e.done);
-  const out: DesiredReminder[] = [];
+  const out: DesiredOccurrence[] = [];
   for (const habit of habits) {
-    const at = nextReminderOccurrence(habit, now, doneOn(habit.id));
-    if (!at) continue;
-    const id = notificationIdForHabit(habit.id);
-    assertNotGenericId(id);
-    out.push({ habit, id, at });
+    for (const occ of reminderOccurrences(habit, now, doneOn(habit.id))) {
+      const id = notificationIdForOccurrence(habit.id, occ.dateKey);
+      assertUsableId(id);
+      out.push({ habit, dateKey: occ.dateKey, id, at: occ.at });
+    }
   }
-  return out;
+  out.sort((a, b) => a.at.getTime() - b.at.getTime());
+  return out.slice(0, MAX_OCCURRENCES);
 }
 
 /** Ask for notification permission in a user-action context (first reminder set). */
@@ -121,15 +181,17 @@ function clearWebTimers(): void {
   webTimers.clear();
 }
 
-async function syncNative(desired: DesiredReminder[]): Promise<void> {
+async function syncNative(desired: DesiredOccurrence[]): Promise<void> {
   const { LocalNotifications } = await import('@capacitor/local-notifications');
-  const knownIds = new Set(readKnownIds());
-  for (const d of desired) knownIds.add(d.habit.id);
-  // Cancel everything previously scheduled (covers edited/archived/deleted).
-  if (knownIds.size > 0) {
+  // Cancel only occurrences that are no longer desired (edited, archived,
+  // deleted, or since checked off). Continuing occurrences keep their ids
+  // and are replaced in place by schedule() below.
+  const desiredIds = new Set(desired.map((d) => d.id));
+  const cancelIds = readKnownIds().filter((id) => !desiredIds.has(id));
+  if (cancelIds.length > 0) {
     await LocalNotifications.cancel({
-      notifications: [...knownIds].map((habitId) => ({ id: notificationIdForHabit(habitId) })),
-    }).catch(() => undefined);
+      notifications: [...cancelIds].map((id) => ({ id })),
+    }).catch((err) => console.warn('[notifications] cancel reminders failed', err));
   }
   if (desired.length === 0) {
     writeKnownIds([]);
@@ -138,33 +200,48 @@ async function syncNative(desired: DesiredReminder[]): Promise<void> {
   const perm = await LocalNotifications.checkPermissions().catch(() => null);
   const granted = perm?.display === 'granted';
   if (!granted) {
-    // Don't schedule without permission; keep known ids so a later sync
-    // (after the user grants via the habit form) cancels cleanly.
-    writeKnownIds(desired.map((d) => d.habit.id));
+    // Don't schedule without permission; keep ids so a later sync (after
+    // the user grants via the habit form / Settings) cancels cleanly.
+    writeKnownIds(desired.map((d) => d.id));
     return;
   }
-  await LocalNotifications.schedule({
-    notifications: desired.map(({ habit, id, at }) => ({
+  const exact = await isExactAlarmGranted();
+  await ensureNotificationChannel();
+  const result = await LocalNotifications.schedule({
+    notifications: desired.map(({ habit, dateKey, id, at }) => ({
       title: 'Evolve reminder',
       body: `${habit.name} is due at ${habit.reminder}.`,
       id,
       schedule: { at, allowWhileIdle: true },
-      extra: { type: 'habit-reminder', habitId: habit.id },
+      // Exact only when the user granted exact alarms; scheduling exact
+      // without the grant makes the plugin open the settings screen.
+      isExactNotification: exact,
+      channelId: EVOLVE_NOTIFICATION_CHANNEL_ID,
+      extra: { type: 'habit-reminder', habitId: habit.id, dateKey },
     })),
   });
-  writeKnownIds(desired.map((d) => d.habit.id));
+  if (result.warning) {
+    console.warn('[notifications] habit reminders scheduled inexact', result.warning);
+  }
+  writeKnownIds(desired.map((d) => d.id));
 }
 
-function syncWeb(desired: DesiredReminder[]): void {
+function syncWeb(desired: DesiredOccurrence[]): void {
   clearWebTimers();
-  writeKnownIds(desired.map((d) => d.habit.id));
+  writeKnownIds(desired.map((d) => d.id));
+  // Web timers can only cover the next occurrence per habit; the timer
+  // callback re-syncs to roll to the following one while the app is open.
+  const nextByHabit = new Map<string, DesiredOccurrence>();
+  for (const d of desired) {
+    if (!nextByHabit.has(d.habit.id)) nextByHabit.set(d.habit.id, d);
+  }
   const now = Date.now();
-  for (const { habit, at } of desired) {
+  for (const { habit, at } of nextByHabit.values()) {
     const delay = at.getTime() - now;
     if (delay < 0 || delay > 2_147_483_647) continue;
     const timer = setTimeout(() => {
-      webTimers.delete(notificationIdForHabit(habit.id));
-      if ('Notification' in window && Notification.permission === 'granted') {
+      webTimers.delete(notificationIdForOccurrence(habit.id, toDateKey(at)));
+      if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
         try {
           new Notification('Evolve reminder', {
             body: `${habit.name} is due at ${habit.reminder}.`,
@@ -177,7 +254,7 @@ function syncWeb(desired: DesiredReminder[]): void {
       // Reschedule the following occurrence.
       void syncHabitReminders();
     }, delay);
-    webTimers.set(notificationIdForHabit(habit.id), timer);
+    webTimers.set(notificationIdForOccurrence(habit.id, toDateKey(at)), timer);
   }
 }
 
@@ -192,14 +269,15 @@ export function syncHabitReminders(): Promise<void> {
   }
   syncInFlight = (async () => {
     try {
-      const desired = desiredReminders();
+      const desired = desiredOccurrences();
       if (isNative()) {
         await syncNative(desired);
       } else {
         syncWeb(desired);
       }
-    } catch {
-      // Reminders must never break the app; failures are silent by design.
+    } catch (err) {
+      // Reminders must never break the app; failures are logged, not thrown.
+      console.warn('[notifications] syncHabitReminders failed', err);
     } finally {
       syncInFlight = null;
       if (syncQueued) {

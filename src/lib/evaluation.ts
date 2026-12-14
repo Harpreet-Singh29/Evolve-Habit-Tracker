@@ -58,7 +58,7 @@ export function runCatchUpEvaluation(now: Date = new Date()): void {
  */
 let dailyTimer: ReturnType<typeof setTimeout> | null = null;
 
-export function startDailyEvaluationTimer(): () => void {
+export function startDailyEvaluationTimer(onEvaluated?: () => void): () => void {
   const stop = () => {
     if (dailyTimer !== null) {
       clearTimeout(dailyTimer);
@@ -76,6 +76,7 @@ export function startDailyEvaluationTimer(): () => void {
     dailyTimer = setTimeout(() => {
       dailyTimer = null;
       runCatchUpEvaluation();
+      onEvaluated?.();
       schedule();
     }, Math.max(0, nextCutoff - now.getTime()));
   };
@@ -83,13 +84,3 @@ export function startDailyEvaluationTimer(): () => void {
   return stop;
 }
 
-/** Initializes the evaluation system on app load (legacy helper, unused). */
-export function initializeEvaluation(): void {
-  const { lastEvaluatedDate, habits, tasks } = useStore.getState();
-
-  if (lastEvaluatedDate === null && (habits.length > 0 || tasks.length > 0)) {
-    const today = getTodayLocal();
-    const yesterday = addDays(today, -1);
-    useStore.getState().evaluateAdjutantForDate(yesterday);
-  }
-}

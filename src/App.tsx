@@ -9,7 +9,11 @@ import { HabitsView } from './features/habits/HabitsView';
 import { TasksView } from './features/habits/TasksView';
 import { KickStarterModal } from './components/ui';
 import { runCatchUpEvaluation, startDailyEvaluationTimer } from './lib/evaluation';
-import { scheduleDailyEvaluationNotification, scheduleUndoneNotification } from './lib/notifications';
+import {
+  installLocalNotificationListeners,
+  notifyUndoneAfterEvaluation,
+  scheduleDailyEvaluationNotification,
+} from './lib/notifications';
 import { ensureReminderPermission, syncHabitReminders, syncHabitRemindersSoon } from './lib/reminders';
 
 // Code-split non-critical views to reduce initial bundle size
@@ -356,41 +360,50 @@ export default function App() {
   useEffect(() => {
     // Initial evaluation
     runCatchUpEvaluation();
-    const stopDailyTimer = startDailyEvaluationTimer();
-    
-    // Check for undone items after evaluation and notify
+
+    // Undone-items check: notifyUndoneAfterEvaluation gates on the 23:00
+    // cutoff and dedupes to once per day; a count of 0 clears any pending
+    // undone notification instead of posting one.
     const checkAndNotify = () => {
-      const undoneCount = useStore.getState().getUndoneCount();
-      if (undoneCount > 0) {
-        void scheduleUndoneNotification(undoneCount);
-      }
+      void notifyUndoneAfterEvaluation(useStore.getState().getUndoneCount());
     };
-    
+
     // Evaluation is synchronous; the short delay just lets state settle.
-    const pendingTimeouts = new Set<number>();
+    // A single coalesced timer: visibilitychange + focus fire together on
+    // return, and must not stack up duplicate checks.
+    let pendingCheck: number | null = null;
     const scheduleCheck = () => {
-      const id = window.setTimeout(() => {
-        pendingTimeouts.delete(id);
+      if (pendingCheck !== null) window.clearTimeout(pendingCheck);
+      pendingCheck = window.setTimeout(() => {
+        pendingCheck = null;
         checkAndNotify();
       }, 100);
-      pendingTimeouts.add(id);
     };
+
+    // When the app is open across 23:00, re-check undone right after the
+    // daily catch-up evaluation runs.
+    const stopDailyTimer = startDailyEvaluationTimer(scheduleCheck);
     scheduleCheck();
 
-    const onResume = () => {
+    const onVisibilityChange = () => {
+      // visibilitychange fires on hide as well as show — only act on show.
+      if (document.visibilityState !== 'visible') return;
+      runCatchUpEvaluation();
+      scheduleCheck();
+    };
+    const onFocus = () => {
       runCatchUpEvaluation();
       scheduleCheck();
     };
 
-    document.addEventListener('visibilitychange', onResume);
-    window.addEventListener('focus', onResume);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('focus', onFocus);
 
     return () => {
       stopDailyTimer();
-      for (const id of pendingTimeouts) window.clearTimeout(id);
-      pendingTimeouts.clear();
-      document.removeEventListener('visibilitychange', onResume);
-      window.removeEventListener('focus', onResume);
+      if (pendingCheck !== null) window.clearTimeout(pendingCheck);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('focus', onFocus);
     };
   }, []);
 
@@ -409,6 +422,27 @@ export default function App() {
     });
     return unsubscribe;
   }, []);
+
+  // Notification taps land on Today (the plugin also delivers taps from a
+  // cold start), and a reminder firing while the app is open re-syncs the
+  // horizon so the following occurrence is scheduled promptly.
+  useEffect(() => {
+    let cancelled = false;
+    let removeListeners: (() => void) | null = null;
+    void installLocalNotificationListeners({
+      onActionPerformed: () => setTab('today'),
+      onReceived: () => {
+        void syncHabitReminders();
+      },
+    }).then((remove) => {
+      if (cancelled) remove();
+      else removeListeners = remove;
+    });
+    return () => {
+      cancelled = true;
+      removeListeners?.();
+    };
+  }, [setTab]);
 
   return (
     <>

@@ -13,6 +13,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "icons": "node scripts/gen-icons.mjs",
+    "icons:notification": "node scripts/gen-notification-assets.mjs",
     "icons:android": "node scripts/sync-android-icons.mjs",
     "check:version": "node scripts/check-version.mjs",
     "cap:verify": "node scripts/verify-hybrid-bundle.mjs",

@@ -6,6 +6,7 @@ import { getNativeLoadMode } from '../../lib/hybrid';
 import { APP_VERSION } from '../../lib/version';
 import { Icon } from '../../components/ui';
 import { KickStarterSettings } from './KickStarterSettings';
+import { NotificationSettings } from './NotificationSettings';
 
 interface UpdateCheckResult {
   hasUpdate: boolean;
@@ -228,6 +229,9 @@ export function SettingsView({
           <span className="muted text-sm">{theme === 'dark' ? 'Dark' : 'Light'}</span>
         </button>
       </section>
+
+      {/* Notifications — permission, exact alarms, test probe */}
+      <NotificationSettings flash={flash} />
 
       {/* Backup — the only bridge between the two local stores */}
       <section className="card">

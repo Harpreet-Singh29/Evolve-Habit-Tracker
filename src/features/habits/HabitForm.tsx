@@ -252,7 +252,10 @@ export function HabitForm({
             onChange={(e) => set('reminder', e.target.value || undefined)}
             aria-label="Reminder time"
           />
-          <p className="muted mt-1 text-xs">We'll notify you at this time on days this habit is due.</p>
+          <p className="muted mt-1 text-xs">
+            We'll notify you at this time on days this habit is due. Requires notification
+            permission — if the prompt is blocked, enable it in Settings → Notifications.
+          </p>
         </div>
 
         <div className="flex gap-2 pt-1">

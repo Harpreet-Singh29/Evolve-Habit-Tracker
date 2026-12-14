@@ -57,8 +57,8 @@ async function initAsync() {
     });
   }
   // Notification permission is requested contextually instead of at launch:
-  // when a habit reminder is first set (lib/reminders) or when an undone-item
-  // notification is actually scheduled (lib/notifications).
+  // when a habit reminder is first set (lib/reminders) or from the explicit
+  // Settings → Notifications toggle. Scheduling paths never prompt.
 }
 
 // Start async initialization (non-blocking)

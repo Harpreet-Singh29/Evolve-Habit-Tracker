@@ -232,9 +232,15 @@ Android WebView shell: live origin + bundled offline fallback) · GitHub
 Actions (CI + signed releases).
 
 Per-habit reminder times (`Habit.reminder`, "HH:mm") are supported: the habit
-form has an optional time picker, and the next due occurrence is scheduled via
-native local notifications (in-page timers on web). A generic undone-items
-notification is also scheduled on open/resume when items remain due.
+form has an optional time picker, and the next 31 days of due occurrences are
+pre-scheduled as native local notifications (in-page timers on web, so web
+reminders fire only while the tab is open), re-synced whenever habits or
+check-ins change. After the 23:00 evaluation, a single undone-items summary is
+posted once per day if anything due that day remains. Notification permission
+and Android exact alarms are managed in **Settings → Notifications** (which
+also has a test-notification button); scheduling itself never prompts.
+Reminders that arrive late on aggressive battery savers (Xiaomi, Samsung…)
+usually need Evolve exempted from battery optimisation in system settings.
 
 ---
 
@@ -259,9 +265,9 @@ goal is then impossible to reach in one week).
 ## Feature: Adjutant (restriction & privilege system)
 
 The **Adjutant** evaluates each day at **23:00 local time** (on next app open
-if the app was closed then; a repeating 23:00 notification is scheduled on
-Android when notification permission is granted). Before 23:00, today is
-never evaluated.
+if the app was closed then; on Android a self-rescheduling 23:00 notification
+is scheduled when notification permission is granted — enable it in
+Settings → Notifications). Before 23:00, today is never evaluated.
 
 - **Habits** are evaluated only from their `createdAt` day onward, and
   `timesPerWeek` habits only on their **selected days** (the form now

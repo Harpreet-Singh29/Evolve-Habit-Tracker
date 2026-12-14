@@ -92,6 +92,9 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        // Must be registered before super.onCreate(): BridgeActivity builds
+        // the Bridge (and snapshots the plugin list) inside its onCreate.
+        registerPlugin(NotificationSettingsPlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         createBackupFileLauncher = registerForActivityResult(
