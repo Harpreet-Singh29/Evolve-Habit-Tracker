@@ -47,8 +47,8 @@ android {
         applicationId "com.harpreetsingh29.habittracker"
         minSdk = rootProject.ext.minSdkVersion
         // targetSdkVersion omitted: AGP 9 infers it from compileSdkVersion (37).
-        versionCode = 15
-        versionName = "0.4.1"
+        versionCode = 16
+        versionName = "0.5.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
