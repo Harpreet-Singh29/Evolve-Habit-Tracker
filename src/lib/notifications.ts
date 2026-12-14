@@ -9,9 +9,6 @@ export const UNDONE_NOTIFICATION_ID = 1;
 /** Fixed id for the daily 23:00 Adjutant evaluation notification (per-habit reminder ids are >= 1000). */
 export const DAILY_EVALUATION_NOTIFICATION_ID = 2;
 
-/** Fixed id for the Settings "send test notification" probe. */
-export const TEST_NOTIFICATION_ID = 9999;
-
 /**
  * Shared Android notification channel for every Evolve notification. Created
  * from JS (see ensureNotificationChannel) so its sound applies on installs
@@ -369,43 +366,6 @@ export async function cancelUndoneNotification(): Promise<void> {
   } catch (err) {
     warnNotification('cancelUndoneNotification failed', err);
   }
-}
-
-// ---------------------------------------------------------------------------
-// Test notification (Settings)
-// ---------------------------------------------------------------------------
-
-/** Schedule a probe notification ~2 s out. Returns false when not permitted. */
-export async function sendTestNotification(): Promise<boolean> {
-  if (isNative()) {
-    try {
-      const { LocalNotifications } = await import('@capacitor/local-notifications');
-      const perm = await LocalNotifications.checkPermissions().catch(() => null);
-      if (perm?.display !== 'granted') return false;
-      await ensureNotificationChannel();
-      await LocalNotifications.schedule({
-        notifications: [
-          {
-            title: 'Evolve test notification',
-            body: 'Notifications are working. Nice.',
-            id: TEST_NOTIFICATION_ID,
-            schedule: { at: new Date(Date.now() + 2000), allowWhileIdle: true },
-            isExactNotification: false,
-            channelId: EVOLVE_NOTIFICATION_CHANNEL_ID,
-            extra: { type: 'test' },
-          },
-        ],
-      });
-      return true;
-    } catch (err) {
-      warnNotification('sendTestNotification failed', err);
-      return false;
-    }
-  }
-  if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
-    return showWebNotification('Evolve test notification', 'Notifications are working. Nice.', 'evolve-test');
-  }
-  return false;
 }
 
 // ---------------------------------------------------------------------------

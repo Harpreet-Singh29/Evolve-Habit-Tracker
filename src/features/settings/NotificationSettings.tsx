@@ -6,7 +6,6 @@ import {
   requestExactAlarmAccess,
   requestNotificationPermission,
   scheduleDailyEvaluationNotification,
-  sendTestNotification,
   type NotificationPermissionUiState,
 } from '../../lib/notifications';
 import { syncHabitReminders } from '../../lib/reminders';
@@ -22,9 +21,9 @@ const PERMISSION_LABELS: Record<NotificationPermissionUiState, string> = {
 
 /**
  * Settings → Notifications: permission status + enable, exact-alarm opt-in
- * (Android 12+), a deep-link to system notification settings when blocked,
- * and a test-notification probe. All prompts happen from these explicit
- * button taps, never automatically.
+ * (Android 12+), and a deep-link to system notification settings when
+ * blocked. All prompts happen from these explicit button taps, never
+ * automatically.
  */
 export function NotificationSettings({ flash }: { flash: (text: string, ok?: boolean) => void }) {
   const native = isNative();
@@ -117,25 +116,6 @@ export function NotificationSettings({ flash }: { flash: (text: string, ok?: boo
     }
   };
 
-  const handleTestNotification = async () => {
-    setBusy('test');
-    try {
-      if (permission !== 'granted') {
-        await requestNotificationPermission();
-        await refresh();
-      }
-      const sent = await sendTestNotification();
-      flash(
-        sent
-          ? 'Test notification scheduled — it should arrive in about 2 seconds.'
-          : 'Could not send the test notification. Allow notifications above and try again.',
-        sent,
-      );
-    } finally {
-      setBusy(null);
-    }
-  };
-
   return (
     <section className="card">
       <h2 className="mb-3 font-semibold">Notifications</h2>
@@ -186,11 +166,7 @@ export function NotificationSettings({ flash }: { flash: (text: string, ok?: boo
         </p>
       )}
 
-      <button className="btn btn-ghost mt-4 w-full" onClick={handleTestNotification} disabled={busy !== null}>
-        {busy === 'test' ? 'Sending…' : 'Send test notification'}
-      </button>
-
-      <p className="muted mt-3 text-xs">
+      <p className="muted mt-4 text-xs">
         If reminders still arrive late on some phones (especially Xiaomi, Samsung and other
         aggressive battery savers), exempt Evolve from battery optimisation in system settings.
       </p>
