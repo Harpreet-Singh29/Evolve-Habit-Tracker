@@ -254,7 +254,7 @@ export function HabitForm({
           />
           <p className="muted mt-1 text-xs">
             We'll notify you at this time on days this habit is due. Requires notification
-            permission — if the prompt is blocked, enable it in Settings → Notifications.
+            permission (Android asks the first time you save a reminder).
           </p>
         </div>
 

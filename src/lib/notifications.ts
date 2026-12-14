@@ -1,4 +1,3 @@
-import { registerPlugin } from '@capacitor/core';
 import type { LocalNotificationSchema } from '@capacitor/local-notifications';
 import { isNative } from './platform';
 import { evaluationCutoffForDate, getTodayLocal } from './dates';
@@ -19,21 +18,6 @@ export const EVOLVE_NOTIFICATION_CHANNEL_ID = 'evolve-reminders';
 
 const UNDONE_NOTIFIED_KEY = 'evolve-undone-notified';
 
-export type NotificationPermissionUiState =
-  | 'granted'
-  | 'denied'
-  | 'prompt'
-  | 'prompt-with-rationale'
-  | 'unsupported';
-
-interface NotificationSettingsPlugin {
-  openNotificationSettings(): Promise<void>;
-}
-
-// Native bridge (MainActivity-registered plugin) for the system
-// notification-settings screen. Only invoked on native.
-const NotificationSettings = registerPlugin<NotificationSettingsPlugin>('NotificationSettings');
-
 function warnNotification(context: string, err: unknown): void {
   console.warn(`[notifications] ${context}`, err);
 }
@@ -49,25 +33,9 @@ function warnIfInexact(context: string, result: unknown): void {
 
 let notificationPromptAttempted = false;
 
-/** Current notification permission state, without prompting. */
-export async function getNotificationPermissionState(): Promise<NotificationPermissionUiState> {
-  if (isNative()) {
-    try {
-      const { LocalNotifications } = await import('@capacitor/local-notifications');
-      const perm = await LocalNotifications.checkPermissions();
-      return perm.display;
-    } catch (err) {
-      warnNotification('checkPermissions failed', err);
-      return 'unsupported';
-    }
-  }
-  if (typeof window === 'undefined' || !('Notification' in window)) return 'unsupported';
-  return Notification.permission === 'default' ? 'prompt' : Notification.permission;
-}
-
 /**
  * Request notification permission from an explicit user action (saving a
- * habit reminder, or the Settings toggle). Returns the resulting state.
+ * habit reminder). Returns the resulting state.
  * Already-granted short-circuits to true; the system prompt is shown at
  * most once per app session.
  */
@@ -108,34 +76,6 @@ export async function isExactAlarmGranted(): Promise<boolean> {
     return result.exact_alarm === 'granted';
   } catch (err) {
     warnNotification('checkExactNotificationSetting failed', err);
-    return false;
-  }
-}
-
-/**
- * Open the system "Alarms & reminders" screen (Android 12+). Must be called
- * from a user gesture. Resolves with the resulting exact-alarm state.
- */
-export async function requestExactAlarmAccess(): Promise<boolean> {
-  if (!isNative()) return false;
-  try {
-    const { LocalNotifications } = await import('@capacitor/local-notifications');
-    const result = await LocalNotifications.changeExactNotificationSetting();
-    return result.exact_alarm === 'granted';
-  } catch (err) {
-    warnNotification('changeExactNotificationSetting failed', err);
-    return false;
-  }
-}
-
-/** Open the system per-app notification settings screen (native only). */
-export async function openSystemNotificationSettings(): Promise<boolean> {
-  if (!isNative()) return false;
-  try {
-    await NotificationSettings.openNotificationSettings();
-    return true;
-  } catch (err) {
-    warnNotification('openNotificationSettings failed', err);
     return false;
   }
 }

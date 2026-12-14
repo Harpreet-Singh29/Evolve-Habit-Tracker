@@ -41,7 +41,7 @@
 - Daily 23:00 evaluation (catch-up on open): misses consume privileges (max 2) or assign random Adjutant restrictions (max 10 outstanding; max 10 lifetime per task); perfect eligible days earn privileges
 - Settings manages Adjutant titles + pause; Stats shows outstanding Adjutant restrictions with Atone ("Morally It's a" Truth/Lie)
 - No external APIs or backend — entirely local-first
-- Notifications: per-habit `reminder?: string` times (next 31 days pre-scheduled), daily 23:00 Adjutant evaluation (cron-scheduled), once-a-day undone summary after evaluation; permission + exact alarms managed in Settings → Notifications (lib/notifications.ts, lib/reminders.ts)
+- Notifications: per-habit `reminder?: string` times (next 31 days pre-scheduled), daily 23:00 Adjutant evaluation (cron-scheduled), once-a-day undone summary after evaluation; permission requested on first reminder save (lib/notifications.ts, lib/reminders.ts)
 - Backup/export exists via JSON (backup.ts, v2)
 
 ### Key UI touchpoints
