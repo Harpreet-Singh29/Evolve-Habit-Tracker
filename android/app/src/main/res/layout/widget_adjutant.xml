@@ -38,7 +38,7 @@
             android:layout_gravity="center"
             android:contentDescription="@null"
             android:scaleType="fitCenter"
-            android:src="@drawable/widget_ring_preview" />
+            android:src="@drawable/widget_semicircle_063" />
 
         <LinearLayout
             android:layout_width="match_parent"

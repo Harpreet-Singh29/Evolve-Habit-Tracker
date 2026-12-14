@@ -55,5 +55,5 @@
 1. *(Implemented)* Store state slices: Adjutant titles, outstanding restrictions, privileges, evaluation events
 2. *(Implemented)* Miss detection runs at the 23:00 cutoff (catch-up on open)
 3. *(Implemented)* Settings Adjutant section + Stats Adjutant popup with atone confirmation
-4. *(Implemented)* Widget shows outstanding Adjutant count + privileges alongside undone count
+4. *(Implemented)* Widget is a fixed 2x2 semicircle progress gauge (WOFL heading, remaining count, "`<n>` 💀 to atone" chip) using theme-resolved PNG frames, driven by the v2 completed/total payload with legacy fallback; privileges are no longer shown in the widget (see contest.txt §17–18)
 5. Streak logic unchanged — privilege use does not repair streaks
